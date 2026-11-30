@@ -1,8 +1,10 @@
 package com.fincity.nocode.kirun.engine.function.system.array;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import com.fincity.nocode.kirun.engine.exception.KIRuntimeException;
 import com.fincity.nocode.kirun.engine.model.EventResult;
@@ -16,7 +18,7 @@ import reactor.core.publisher.Mono;
 public class Delete extends AbstractArrayFunction {
 
 	public Delete() {
-		super("Delete", List.of(PARAMETER_ARRAY_SOURCE, PARAMETER_ANY_VAR_ARGS), EVENT_RESULT_ARRAY);
+		super("Delete", List.of(PARAMETER_ARRAY_SOURCE, PARAMETER_ANY_VAR_ARGS, PARAMETER_BOOLEAN_IN_PLACE), EVENT_RESULT_ARRAY);
 	}
 
 	@Override
@@ -44,6 +46,20 @@ public class Delete extends AbstractArrayFunction {
 				if (!indexes.contains(i) && (PrimitiveUtil.compare(source.get(i), deletable.get(j)) == 0))
 					indexes.add(i);
 			}
+		}
+
+		if (context.isInPlace()) {
+			// Compact the kept elements to the front of the same array.
+			Set<Integer> deleted = new HashSet<>(indexes);
+			int size = source.size();
+			int kept = 0;
+			for (int i = 0; i < size; i++) {
+				if (!deleted.contains(i))
+					source.set(kept++, source.get(i));
+			}
+			for (int i = size - 1; i >= kept; i--)
+				source.remove(i);
+			return Mono.just(new FunctionOutput(List.of(EventResult.outputOf(Map.of(EVENT_RESULT_NAME, source)))));
 		}
 
 		source = duplicateArray(source);

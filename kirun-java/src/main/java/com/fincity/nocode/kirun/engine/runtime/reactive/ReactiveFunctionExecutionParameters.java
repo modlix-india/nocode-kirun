@@ -12,6 +12,8 @@ import com.fincity.nocode.kirun.engine.function.reactive.ReactiveFunction;
 import com.fincity.nocode.kirun.engine.json.schema.Schema;
 import com.fincity.nocode.kirun.engine.reactive.ReactiveRepository;
 import com.fincity.nocode.kirun.engine.runtime.ContextElement;
+import com.fincity.nocode.kirun.engine.runtime.InPlaceOwnership;
+import com.fincity.nocode.kirun.engine.runtime.InPlaceTarget;
 import com.fincity.nocode.kirun.engine.runtime.StatementExecution;
 import com.fincity.nocode.kirun.engine.runtime.expression.tokenextractor.TokenValueExtractor;
 import com.fincity.nocode.kirun.engine.runtime.suspend.SuspendedExecution;
@@ -22,6 +24,7 @@ import com.fincity.nocode.kirun.engine.runtime.tokenextractors.OutputMapTokenVal
 import com.google.gson.JsonElement;
 
 import lombok.Data;
+import lombok.EqualsAndHashCode;
 import lombok.RequiredArgsConstructor;
 import lombok.ToString;
 import lombok.experimental.Accessors;
@@ -46,6 +49,23 @@ public class ReactiveFunctionExecutionParameters {
 	private HashMap<String, TokenValueExtractor> valueExtractors = new HashMap<>();
 
 	private com.fincity.nocode.kirun.engine.runtime.debug.DebugCollector debugCollector;
+
+	// In-place support (see runtime/InPlace.java). The ownership belongs to one ReactiveKIRuntime
+	// execution; the target is set only on the parameters of a single step that runs in place.
+
+	/** The objects this ReactiveKIRuntime execution owns and may change in place. */
+	@ToString.Exclude
+	@EqualsAndHashCode.Exclude
+	private InPlaceOwnership inPlaceOwnership;
+
+	/**
+	 * When set, the {@code inPlace} flag applies to this step: the function changes
+	 * {@code getInPlaceTarget().getValue()} (which is also its {@code source} argument) instead of a
+	 * copy.
+	 */
+	@ToString.Exclude
+	@EqualsAndHashCode.Exclude
+	private InPlaceTarget inPlaceTarget;
 
 	// ---------------------------------------------------------------------------------------
 	// Stop and go.
@@ -117,6 +137,11 @@ public class ReactiveFunctionExecutionParameters {
 
 		this.arguments = arguments;
 		return this;
+	}
+
+	/** True when the {@code inPlace} flag applies to this step (see {@link #getInPlaceTarget()}). */
+	public boolean isInPlace() {
+		return this.inPlaceTarget != null;
 	}
 
 	public Map<String, TokenValueExtractor> getValuesMap() {
