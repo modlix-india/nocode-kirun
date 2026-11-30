@@ -139,7 +139,7 @@ public class ReactiveFunctionExecutionParameters {
 		return this;
 	}
 
-	/** True when the {@code inPlace} flag applies to this step (see {@link #getInPlaceTarget()}). */
+	/** True when the {@code inPlace} flag applies to this step (see {@code getInPlaceTarget()}). */
 	public boolean isInPlace() {
 		return this.inPlaceTarget != null;
 	}
