@@ -26,6 +26,7 @@ from kirun_py.runtime.expression.expression_evaluator import ExpressionEvaluator
 from kirun_py.runtime.function_execution_parameters import FunctionExecutionParameters
 from kirun_py.runtime.graph.execution_graph import ExecutionGraph
 from kirun_py.runtime.graph.graph_vertex import GraphVertex
+from kirun_py.runtime.in_place import InPlace, InPlaceOwnership, InPlaceTarget
 from kirun_py.runtime.statement_execution import StatementExecution
 from kirun_py.runtime.statement_message_type import StatementMessageType
 from kirun_py.runtime.tokenextractor.arguments_token_value_extractor import ArgumentsTokenValueExtractor
@@ -146,6 +147,10 @@ class KIRuntime(AbstractFunction):
 
         if in_context.get_steps() is None:
             in_context.set_steps({})
+
+        # Every execution starts owning nothing, so in-place steps never change an object that
+        # came from outside this run (see in_place.py).
+        in_context.set_in_place_ownership(InPlaceOwnership())
 
         if in_context.get_arguments() is not None:
             in_context.add_token_value_extractor(
@@ -424,6 +429,10 @@ class KIRuntime(AbstractFunction):
             in_context, s, param_set
         )
 
+        in_place_target: Optional[InPlaceTarget] = self._resolve_in_place_target(
+            in_context, s, fun, args
+        )
+
         # Record step start for debug
         step_id: Optional[str] = None
         debug_collector: Optional[DebugCollector] = (
@@ -476,6 +485,7 @@ class KIRuntime(AbstractFunction):
                 .set_statement_execution(vertex.get_data())
                 .set_count(in_context.get_count())
                 .set_execution_context(in_context.get_execution_context())
+                .set_in_place_target(in_place_target)
             )
 
         result: Optional[FunctionOutput] = None
@@ -496,9 +506,13 @@ class KIRuntime(AbstractFunction):
             if s.get_statement_name() not in steps:
                 steps[s.get_statement_name()] = {}
 
-            steps[s.get_statement_name()][er.get_name()] = (
-                self._resolve_internal_expressions(er.get_result(), in_context)
-            )
+            if in_place_target is not None:
+                # The result is the changed object itself: stored as is, not rebuilt.
+                steps[s.get_statement_name()][er.get_name()] = dict(er.get_result() or {})
+            else:
+                steps[s.get_statement_name()][er.get_name()] = (
+                    self._resolve_internal_expressions(er.get_result(), in_context)
+                )
         except Exception as error:
             execution_error = str(error)
 
@@ -537,6 +551,48 @@ class KIRuntime(AbstractFunction):
                 for e in list(out):
                     if self._all_dependencies_resolved_vertex(e, in_context.get_steps()):
                         execution_que.append(e)
+
+    # ------------------------------------------------------------------
+    # In place
+    # ------------------------------------------------------------------
+
+    def _resolve_in_place_target(
+        self,
+        in_context: FunctionExecutionParameters,
+        s: Any,
+        fun: Any,
+        args: Dict[str, Any],
+    ) -> Optional[InPlaceTarget]:
+        """Decides whether the `inPlace` flag applies to this statement. It applies only when the
+        function supports it, the `inPlace` argument is True, `source` is a single EXPRESSION that
+        is a plain Context path, and the value there exists and has the right type. Otherwise None
+        is returned and the step runs exactly as it does without the flag."""
+        if isinstance(fun, KIRuntime) or not isinstance(fun, AbstractFunction):
+            return None
+
+        kind = fun.get_in_place_kind()
+        if kind is None or args.get(InPlace.PARAMETER_NAME) is not True:
+            return None
+
+        ownership = in_context.get_in_place_ownership()
+        if ownership is None:
+            return None
+
+        refs = (s.get_parameter_map() or {}).get(InPlace.SOURCE_PARAMETER_NAME)
+        if not refs or len(refs) != 1:
+            return None
+
+        ref: ParameterReference = next(iter(refs.values()))
+        if ref is None or ref.get_type() != ParameterReferenceType.EXPRESSION:
+            return None
+
+        return InPlace.resolve_target(
+            in_context.get_context(),
+            ref.get_expression(),
+            args.get(InPlace.SOURCE_PARAMETER_NAME),
+            kind,
+            ownership,
+        )
 
     # ------------------------------------------------------------------
     # Expression resolution

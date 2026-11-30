@@ -10,6 +10,7 @@ from kirun_py.model.event import Event
 from kirun_py.model.function_output import FunctionOutput
 from kirun_py.model.function_signature import FunctionSignature
 from kirun_py.model.parameter import Parameter
+from kirun_py.runtime.in_place import InPlace, InPlaceKind
 from kirun_py.util.error_message_formatter import ErrorMessageFormatter
 from kirun_py.util.null_check import is_null_value
 from kirun_py.util.tuples import Tuple2
@@ -27,10 +28,13 @@ class AbstractFunction(ABC):
         args: Dict[str, Any],
         schema_repository: Repository,
         statement_execution: Optional[StatementExecution],
+        skip_parameter: Optional[str] = None,
     ) -> Dict[str, Any]:
         retmap: Dict[str, Any] = {}
 
         for key, param in self.get_signature().get_parameters().items():
+            if key == skip_parameter:
+                continue
             try:
                 tup = await self._validate_argument(
                     args, schema_repository, key, param
@@ -102,12 +106,23 @@ class AbstractFunction(ABC):
 
         return Tuple2(key, array)
 
+    def get_in_place_kind(self) -> Optional[InPlaceKind]:
+        """Functions that support the `inPlace` flag return the kind of value their `source`
+        must be for the flag to apply. Everything else returns None and never runs in place."""
+        return None
+
     async def execute(self, context: FunctionExecutionParameters) -> FunctionOutput:
+        # In place, `source` is the object to change: the runtime already checked its type, so
+        # its elements are not validated one by one and it is passed on as the same reference.
+        in_place_target = context.get_in_place_target()
         args: Dict[str, Any] = await self.validate_arguments(
             context.get_arguments() if context.get_arguments() is not None else {},
             context.get_schema_repository(),
             context.get_statement_execution(),
+            InPlace.SOURCE_PARAMETER_NAME if in_place_target is not None else None,
         )
+        if in_place_target is not None:
+            args[InPlace.SOURCE_PARAMETER_NAME] = in_place_target.get_value()
         context.set_arguments(args)
         try:
             return await self.internal_execute(context)

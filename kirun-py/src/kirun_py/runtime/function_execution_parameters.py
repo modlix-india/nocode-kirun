@@ -4,6 +4,7 @@ from typing import Any, Dict, List, Optional, TYPE_CHECKING
 
 from kirun_py.runtime.context_element import ContextElement
 from kirun_py.runtime.expression.tokenextractor.token_value_extractor import TokenValueExtractor
+from kirun_py.runtime.in_place import InPlaceOwnership, InPlaceTarget
 from kirun_py.runtime.statement_execution import StatementExecution
 from kirun_py.runtime.tokenextractor.context_token_value_extractor import ContextTokenValueExtractor
 from kirun_py.runtime.tokenextractor.output_map_token_value_extractor import OutputMapTokenValueExtractor
@@ -32,6 +33,10 @@ class FunctionExecutionParameters:
         self._execution_id: str = execution_id if execution_id is not None else uuid()
         self._execution_context: Dict[str, Any] = {}
         self._value_extractors: Dict[str, TokenValueExtractor] = {}
+        # In-place support (see in_place.py). The ownership belongs to one KIRuntime execution;
+        # the target is set only on the parameters of a single step that runs in place.
+        self._in_place_ownership: Optional[InPlaceOwnership] = None
+        self._in_place_target: Optional[InPlaceTarget] = None
 
     def get_execution_id(self) -> str:
         return self._execution_id
@@ -133,3 +138,28 @@ class FunctionExecutionParameters:
 
     def get_execution_context(self) -> Dict[str, Any]:
         return self._execution_context
+
+    def get_in_place_ownership(self) -> Optional[InPlaceOwnership]:
+        """The objects this KIRuntime execution owns and may change in place."""
+        return self._in_place_ownership
+
+    def set_in_place_ownership(
+        self, ownership: Optional[InPlaceOwnership]
+    ) -> FunctionExecutionParameters:
+        self._in_place_ownership = ownership
+        return self
+
+    def get_in_place_target(self) -> Optional[InPlaceTarget]:
+        """When set, the `inPlace` flag applies to this step: the function changes
+        `get_in_place_target().get_value()` (which is also its `source` argument) instead of a
+        copy."""
+        return self._in_place_target
+
+    def set_in_place_target(
+        self, target: Optional[InPlaceTarget]
+    ) -> FunctionExecutionParameters:
+        self._in_place_target = target
+        return self
+
+    def is_in_place(self) -> bool:
+        return self._in_place_target is not None

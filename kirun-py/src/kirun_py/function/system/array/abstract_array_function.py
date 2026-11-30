@@ -12,6 +12,7 @@ from kirun_py.model.function_output import FunctionOutput
 from kirun_py.model.function_signature import FunctionSignature
 from kirun_py.model.parameter import Parameter
 from kirun_py.namespaces.namespaces import Namespaces
+from kirun_py.runtime.in_place import InPlace, InPlaceKind
 
 if TYPE_CHECKING:
     from kirun_py.runtime.function_execution_parameters import FunctionExecutionParameters
@@ -150,15 +151,15 @@ class AbstractArrayFunction(AbstractFunction):
         Schema.of_boolean('deepCopy').set_default_value(True),
     )
 
-    # `inPlace` (kirun-rust 2.3.0 / kirun-js 3.18.0): change `source` where it lives. kirun-py declares it
-    # so definitions that name it validate and run, but does not implement it: here the step still
-    # returns a changed copy and the source is left as it was.
+    # Opt-in (kirun-js 3.18.0 / kirun-rust 2.3.0): change the array at the `source` Context path
+    # instead of a copy of it. Applies only when `source` is a plain Context path to an existing
+    # array (see runtime/in_place.py); otherwise the function behaves exactly as without it.
     PARAMETER_BOOLEAN_IN_PLACE: Parameter = Parameter.of(
-        'inPlace',
-        Schema.of_boolean('inPlace').set_default_value(False),
+        InPlace.PARAMETER_NAME,
+        Schema.of_boolean(InPlace.PARAMETER_NAME).set_default_value(False),
     )
 
-    # The array functions that take `inPlace`.
+    # The array functions that take `inPlace` (the parameter is added to their signature last).
     IN_PLACE_FUNCTIONS = frozenset({
         'AddFirst', 'InsertLast', 'Insert', 'Delete', 'DeleteFirst', 'DeleteLast', 'DeleteFrom', 'Concatenate',
         'Sort', 'Reverse', 'Fill', 'Rotate', 'Shuffle', 'RemoveDuplicates',
@@ -207,3 +208,10 @@ class AbstractArrayFunction(AbstractFunction):
 
     def get_signature(self) -> FunctionSignature:
         return self._signature
+
+    def get_in_place_kind(self) -> Optional[InPlaceKind]:
+        return (
+            InPlaceKind.ARRAY
+            if InPlace.PARAMETER_NAME in (self._signature.get_parameters() or {})
+            else None
+        )

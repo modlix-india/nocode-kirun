@@ -80,6 +80,11 @@ class ForEachLoop(AbstractFunction):
         args = context.get_arguments()
         source: List[Any] = args.get(SOURCE, []) if args else []
 
+        # Walk a snapshot: a step inside the loop may change this very list in place (`inPlace`),
+        # and the loop must still end after the items it started with.
+        if isinstance(source, list):
+            source = list(source)
+
         se = context.get_statement_execution()
         statement_name: Optional[str] = None
         if se is not None:

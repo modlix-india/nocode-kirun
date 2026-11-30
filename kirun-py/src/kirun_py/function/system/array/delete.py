@@ -51,7 +51,17 @@ class Delete(AbstractArrayFunction):
                 if i not in indexes and PrimitiveUtil.compare(source[i], arg) == 0:
                     indexes.add(i)
 
-        result = [v for i, v in enumerate(source) if i not in indexes]
+        if context.is_in_place():
+            # Compact the kept elements to the front of the same list.
+            kept = 0
+            for i in range(len(source)):
+                if i not in indexes:
+                    source[kept] = source[i]
+                    kept += 1
+            del source[kept:]
+            result = source
+        else:
+            result = [v for i, v in enumerate(source) if i not in indexes]
 
         return FunctionOutput([
             EventResult.output_of(

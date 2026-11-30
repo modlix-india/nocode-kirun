@@ -30,7 +30,11 @@ class DeleteFirst(AbstractArrayFunction):
         if len(source) == 0:
             raise KIRuntimeException('Given source array is empty')
 
-        result = list(source)[1:]
+        if context.is_in_place():
+            del source[0]
+            result = source
+        else:
+            result = list(source)[1:]
 
         return FunctionOutput([
             EventResult.output_of(
