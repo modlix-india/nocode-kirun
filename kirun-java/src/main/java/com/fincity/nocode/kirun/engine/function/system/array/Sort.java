@@ -25,7 +25,7 @@ public class Sort extends Max {
 
 	public Sort() {
 		super("Sort", List.of(PARAMETER_ARRAY_SOURCE, PARAMETER_INT_FIND_FROM, PARAMETER_INT_LENGTH,
-				PARAMETER_BOOLEAN_ASCENDING, PARAMETER_KEY_PATH), EVENT_RESULT_ARRAY);
+				PARAMETER_BOOLEAN_ASCENDING, PARAMETER_KEY_PATH, PARAMETER_BOOLEAN_IN_PLACE), EVENT_RESULT_ARRAY);
 		this.ove = new ObjectValueSetterExtractor(new JsonObject(), "Data.");
 	}
 
@@ -68,10 +68,16 @@ public class Sort extends Max {
 
 		JsonElement[] elements = ArrayUtil.jsonArrayToArray(source);
 		Arrays.sort(elements, start, start + len, (o1, o2) -> this.compareFunction(o1, o2, ascending, keyPath));
-		source = new JsonArray(elements.length);
+		if (context.isInPlace()) {
+			// The sort ran on a separate array, so a comparison that throws leaves source as it was.
+			for (int i = start; i < start + len; i++)
+				source.set(i, elements[i]);
+		} else {
+			source = new JsonArray(elements.length);
 
-		for (int i = 0; i < elements.length; i++) {
-			source.add(elements[i]);
+			for (int i = 0; i < elements.length; i++) {
+				source.add(elements[i]);
+			}
 		}
 
 		return Mono

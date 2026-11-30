@@ -15,7 +15,7 @@ use parking_lot::Mutex;
 use regex::Regex;
 
 use crate::function::system::validate_schema::ValidateSchema;
-use crate::function::{AbstractFunction, Function};
+use crate::function::{validate_arguments_except, AbstractFunction, Function, InPlaceSpec, IN_PLACE};
 use crate::json::schema::r#type::SchemaType;
 use crate::json::schema::schema_util::SchemaUtil;
 use crate::json::schema::Schema;
@@ -26,6 +26,9 @@ use crate::model::{
 use crate::repository::Repository;
 use crate::runtime::catch_errors;
 use crate::runtime::debug::debug_collector::DebugCollector;
+use crate::runtime::expression::tokenextractor::token_value_extractor::{
+    plain_path_segments, split_path_ref, value_at_mut,
+};
 use crate::runtime::expression::ExpressionEvaluator;
 use crate::runtime::function_execution_parameters::{FunctionExecutionParameters, StepsMap};
 use crate::runtime::graph::{ExecutionGraph, GraphVertex, GraphVertexType};
@@ -472,24 +475,13 @@ impl KIRuntime {
         let mut next_output: Option<EventResult>;
         loop {
             // Clear the previous iteration's step outputs.
-            if let Some(steps) = in_context.get_steps() {
-                let mut steps = steps.write();
-                for name in &statements_to_delete {
-                    steps.shift_remove(name);
-                }
-            }
+            in_context.remove_steps(&statements_to_delete);
 
             self.execute_graph(&branch.graph, in_context).await?;
             next_output = branch.output.next();
 
             if let Some(next) = &next_output {
-                if let Some(steps) = in_context.get_steps() {
-                    steps
-                        .write()
-                        .entry(branch.vertex_key.clone())
-                        .or_default()
-                        .insert(next.get_name().to_string(), next.get_result().clone());
-                }
+                in_context.put_step_result(&branch.vertex_key, next.get_name(), next.get_result().clone());
             }
 
             match &next_output {
@@ -543,7 +535,14 @@ impl KIRuntime {
             return Err(KIRunError::runtime(format!("{}.{} function is not found.", s.get_namespace(), s.get_name())));
         };
 
-        let args = get_arguments_from_parameters_map(in_context, s, fun.get_signature().get_parameters())?;
+        // `inPlace = true` on a plain `Context.` source: `source` is not evaluated (no copy).
+        let target = in_place_target(fun.as_ref(), s, in_context);
+        let args = get_arguments_from_parameters_map(
+            in_context,
+            s,
+            fun.get_signature().get_parameters(),
+            target.as_ref().map(|_| SOURCE),
+        )?;
         let validate_schema_args = is_validate_schema(s).then(|| args.clone());
 
         let debug = self.debug().filter(|d| d.is_enabled());
@@ -557,46 +556,20 @@ impl KIRuntime {
             )
         });
 
-        let is_ki_runtime = fun.as_any().is_some_and(|a| a.is::<KIRuntime>());
-
-        let mut fep = if is_ki_runtime {
-            let values_map = in_context
-                .get_values_map()
-                .iter()
-                .filter(|(_, e)| {
-                    let p = e.get_prefix();
-                    p != ArgumentsTokenValueExtractor::PREFIX
-                        && p != OutputMapTokenValueExtractor::PREFIX
-                        && p != ContextTokenValueExtractor::PREFIX
-                })
-                .map(|(k, e)| (k.clone(), e.clone()))
-                .collect();
-            FunctionExecutionParameters::with_execution_id(
-                in_context.get_function_repository().clone(),
-                in_context.get_schema_repository().clone(),
-                in_context.get_execution_id(),
-            )
-            .set_arguments(args)
-            .set_values_map(values_map)
-        } else {
-            FunctionExecutionParameters::for_step(in_context, args, se.clone())
+        let executed: Result<(FunctionOutput, EventResult)> = match target {
+            Some(target) => match self.execute_in_place(fun.as_ref(), s, &se, target, args, in_context, debug.is_some()).await
+            {
+                InPlaceRun::Done(r) => r,
+                // The value at the path changed type, or went away, while the other arguments
+                // were validated: run the step as if the flag were off.
+                InPlaceRun::NotApplied => {
+                    let args =
+                        get_arguments_from_parameters_map(in_context, s, fun.get_signature().get_parameters(), None)?;
+                    self.execute_step(&fun, s, &se, in_context, args).await
+                }
+            },
+            None => self.execute_step(&fun, s, &se, in_context, args).await,
         };
-
-        let executed: Result<(FunctionOutput, EventResult)> = async {
-            let mut result = fun.execute(&mut fep).await?;
-            let er = result
-                .next()
-                .ok_or_else(|| KIRunError::runtime(format!("Executing {} returned no events", s.get_statement_name())))?;
-            if let Some(steps) = in_context.get_steps() {
-                steps
-                    .write()
-                    .entry(s.get_statement_name().to_string())
-                    .or_default()
-                    .insert(er.get_name().to_string(), er.get_result().clone());
-            }
-            Ok((result, er))
-        }
-        .await;
 
         let (result, er) = match executed {
             Ok(x) => x,
@@ -611,13 +584,7 @@ impl KIRuntime {
                     }
                     return Err(err);
                 };
-                if let Some(steps) = in_context.get_steps() {
-                    steps
-                        .write()
-                        .entry(s.get_statement_name().to_string())
-                        .or_default()
-                        .insert(er.get_name().to_string(), er.get_result().clone());
-                }
+                in_context.put_step_result(s.get_statement_name(), er.get_name(), er.get_result().clone());
                 (FunctionOutput::new(Vec::new()), er)
             }
             Err(err) => {
@@ -659,6 +626,101 @@ impl KIRuntime {
             });
         }
         Ok(VertexOutcome::Next(next))
+    }
+
+    /// Runs a step's function on its arguments and records its first event in Steps.
+    async fn execute_step(
+        &self,
+        fun: &Arc<dyn Function>,
+        s: &Statement,
+        se: &Arc<StatementExecution>,
+        in_context: &FunctionExecutionParameters,
+        args: Map<Value>,
+    ) -> Result<(FunctionOutput, EventResult)> {
+        let is_ki_runtime = fun.as_any().is_some_and(|a| a.is::<KIRuntime>());
+
+        let mut fep = if is_ki_runtime {
+            let values_map = in_context
+                .get_values_map()
+                .iter()
+                .filter(|(_, e)| {
+                    let p = e.get_prefix();
+                    p != ArgumentsTokenValueExtractor::PREFIX
+                        && p != OutputMapTokenValueExtractor::PREFIX
+                        && p != ContextTokenValueExtractor::PREFIX
+                })
+                .map(|(k, e)| (k.clone(), e.clone()))
+                .collect();
+            FunctionExecutionParameters::with_execution_id(
+                in_context.get_function_repository().clone(),
+                in_context.get_schema_repository().clone(),
+                in_context.get_execution_id(),
+            )
+            .set_arguments(args)
+            .set_values_map(values_map)
+        } else {
+            FunctionExecutionParameters::for_step(in_context, args, se.clone())
+        };
+
+        let mut result = fun.execute(&mut fep).await?;
+        let er = result
+            .next()
+            .ok_or_else(|| KIRunError::runtime(format!("Executing {} returned no events", s.get_statement_name())))?;
+        in_context.put_step_result(s.get_statement_name(), er.get_name(), er.get_result().clone());
+        Ok((result, er))
+    }
+
+    /// `inPlace = true`: validates the arguments other than `source`, then changes the context
+    /// value at `target` where it lives, under one write lock with no `.await` inside, and
+    /// records the step's result as an alias to that path. `NotApplied` when the value at the
+    /// path is no longer there or no longer of the kind the function changes.
+    #[allow(clippy::too_many_arguments)]
+    async fn execute_in_place(
+        &self,
+        fun: &dyn Function,
+        s: &Statement,
+        se: &Arc<StatementExecution>,
+        target: InPlaceTarget,
+        args: Map<Value>,
+        in_context: &FunctionExecutionParameters,
+        show_result: bool,
+    ) -> InPlaceRun {
+        let validated = match validate_arguments_except(
+            fun.get_signature(),
+            args,
+            in_context.get_schema_repository().as_ref(),
+            Some(se.as_ref()),
+            Some(SOURCE),
+        )
+        .await
+        {
+            Ok(v) => v,
+            Err(e) => return InPlaceRun::Done(Err(e)),
+        };
+
+        let Some(context) = in_context.get_context().cloned() else { return InPlaceRun::NotApplied };
+        let outcome = {
+            let mut ctx = context.write();
+            let Some(slot) = ctx.get_mut(&target.key).and_then(|e| value_at_mut(&mut e.element, &target.rest)) else {
+                return InPlaceRun::NotApplied;
+            };
+            if !target.spec.kind.accepts(slot) {
+                return InPlaceRun::NotApplied;
+            }
+            // The debug collector shows the result, so it gets a copy; nothing else does.
+            fun.execute_in_place(slot, &validated).map(|()| show_result.then(|| slot.clone()))
+        };
+
+        match outcome {
+            Err(e) => InPlaceRun::Done(Err(e)),
+            Ok(shown) => {
+                let name = target.spec.result_name;
+                in_context.put_step_alias(s.get_statement_name(), Event::OUTPUT, name, &target.path, context);
+                let mut result = Map::new();
+                result.insert(name.to_string(), shown.unwrap_or(Value::Null));
+                InPlaceRun::Done(Ok((FunctionOutput::new(Vec::new()), EventResult::output_of(result))))
+            }
+        }
     }
 
     /// JS `vertex.getSubGraphOfType(type)` plus `makeEdges` on first build. Like JS, the
@@ -904,18 +966,96 @@ fn validated_source_path(s: &Statement) -> Option<String> {
     (rooted && plain).then(|| path.to_string())
 }
 
+/// The parameter a function changes in place.
+const SOURCE: &str = "source";
+
+/// Where a step with `inPlace = true` changes its source.
+struct InPlaceTarget {
+    spec: InPlaceSpec,
+    /// The source expression, a plain path such as `Context.k.keys`.
+    path: String,
+    /// The context element (`k`) and the segments below it (`keys`).
+    key: String,
+    rest: Vec<String>,
+}
+
+enum InPlaceRun {
+    Done(Result<(FunctionOutput, EventResult)>),
+    NotApplied,
+}
+
+/// `Some` when the step asks for `inPlace = true`, its function supports it, and its `source`
+/// is a plain `Context.` path to a value of the kind the function changes. Anything else (no
+/// flag, a computed index, `?? []`, an `Arguments.` / `Steps.` source, a missing path, a value
+/// of another type) runs the step exactly as before.
+fn in_place_target(fun: &dyn Function, s: &Statement, in_context: &FunctionExecutionParameters) -> Option<InPlaceTarget> {
+    let spec = fun.in_place()?;
+    let flag = s.get_parameter_map().get(IN_PLACE)?.values().next()?;
+    if parameter_reference_evaluation(in_context, flag).ok()? != Value::Bool(true) {
+        return None;
+    }
+    let path = in_place_source_path(s)?;
+    let parts = split_path_ref(&path);
+    let mut segments = plain_path_segments(&parts[1..])?;
+    if segments.is_empty() {
+        return None;
+    }
+    let key = segments.remove(0);
+    let accepted = {
+        let ctx = in_context.get_context()?.read_recursive();
+        let value = value_at(&ctx.get(&key)?.element, &segments)?;
+        spec.kind.accepts(value)
+    };
+    accepted.then_some(InPlaceTarget { spec, path, key, rest: segments })
+}
+
+/// The `source` of a step when it is one expression naming a plain `Context.` path: names
+/// (starting with a letter, `_` or `$`) and literal indexes only.
+fn in_place_source_path(s: &Statement) -> Option<String> {
+    let refs = s.get_parameter_map().get(SOURCE)?;
+    let [r] = refs.values().collect::<Vec<_>>()[..] else { return None };
+    if r.get_type() != ParameterReferenceType::Expression {
+        return None;
+    }
+    let expression = r.get_expression()?.trim();
+    if !expression.starts_with(ContextTokenValueExtractor::PREFIX) {
+        return None;
+    }
+    let parts = split_path_ref(expression);
+    let names_ok = parts[1..].iter().all(|part| {
+        let name = part.split('[').next().unwrap_or("");
+        name.chars().next().is_some_and(|c| c.is_alphabetic() || c == '_' || c == '$')
+    });
+    (parts.len() > 1 && names_ok && plain_path_segments(&parts[1..]).is_some()).then(|| expression.to_string())
+}
+
+/// The value at `segments` inside `root`; `None` when any step is missing.
+fn value_at<'a>(root: &'a Value, segments: &[String]) -> Option<&'a Value> {
+    let mut cur = root;
+    for seg in segments {
+        cur = match cur {
+            Value::Object(o) => o.get(seg)?,
+            Value::Array(a) => a.get(seg.parse::<usize>().ok()?)?,
+            _ => return None,
+        };
+    }
+    Some(cur)
+}
+
 /// kirun-java `ReactiveKIRuntime.getArgumentsFromParametersMap`. A variable argument drops the
 /// references that come to `null` (an empty expression, a path to nothing) before it spreads
 /// arrays, as kirun-java does; kirun-js keeps them and the argument then fails validation.
 /// Nulls inside an array a reference gives are kept (kirun-java filters before it flattens).
+/// `except` names a parameter left out (the source a step changes in place).
 fn get_arguments_from_parameters_map(
     in_context: &FunctionExecutionParameters,
     s: &Statement,
     param_set: &Map<Parameter>,
+    except: Option<&str>,
 ) -> Result<Map<Value>> {
     let mut args = Map::new();
     for (param_name, refs) in s.get_parameter_map() {
-        if refs.is_empty() {
+        if refs.is_empty() || except == Some(param_name.as_str()) {
             continue;
         }
         let Some(p_def) = param_set.get(param_name) else { continue };

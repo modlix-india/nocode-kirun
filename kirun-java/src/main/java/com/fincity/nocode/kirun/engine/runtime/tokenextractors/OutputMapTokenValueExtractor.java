@@ -29,8 +29,17 @@ public class OutputMapTokenValueExtractor extends TokenValueExtractor {
 			return JsonNull.INSTANCE;
 
 		Map<String, JsonElement> eachEvent = events.get(parts[ind++]);
-		if (eachEvent == null || ind >= parts.length)
+		if (eachEvent == null)
 			return JsonNull.INSTANCE;
+
+		// `Steps.<step>.<event>`: the event's results as one object, as in kirun-rust (kirun-java used
+		// to read null here).
+		if (ind >= parts.length) {
+			JsonObject results = new JsonObject();
+			for (Map.Entry<String, JsonElement> e : eachEvent.entrySet())
+				results.add(e.getKey(), e.getValue());
+			return results;
+		}
 
 		int bracket = parts[ind].indexOf('[');
 

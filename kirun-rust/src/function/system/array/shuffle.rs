@@ -8,7 +8,7 @@ use crate::model::{FunctionOutput, FunctionSignature};
 use crate::runtime::function_execution_parameters::FunctionExecutionParameters;
 use rand::Rng;
 
-use crate::{Result, Value};
+use crate::{Map, Result, Value};
 
 pub struct Shuffle {
     signature: FunctionSignature,
@@ -19,7 +19,7 @@ impl Shuffle {
         Shuffle {
             signature: AbstractArrayFunction::signature(
                 "Shuffle",
-                vec![AbstractArrayFunction::parameter_array_source()],
+                vec![AbstractArrayFunction::parameter_array_source(), AbstractArrayFunction::parameter_boolean_in_place()],
                 AbstractArrayFunction::event_result_array(),
             ),
         }
@@ -40,20 +40,25 @@ impl AbstractFunction for Shuffle {
 
     async fn internal_execute(&self, context: &mut FunctionExecutionParameters) -> Result<FunctionOutput> {
         let mut source = arg_array(context, "source")?;
-
-        if source.len() <= 1 {
-            return Ok(output_of(AbstractArrayFunction::EVENT_RESULT_NAME, Value::Array(source)));
-        }
-
-        let size = source.len();
-        let mut x: usize = 0;
-        let mut rng = rand::thread_rng();
-        for _ in 0..size {
-            let y: usize = rng.gen_range(0..size);
-            source.swap(x, y);
-            x = y;
-        }
-
+        apply(&mut source, args_of(context))?;
         Ok(output_of(AbstractArrayFunction::EVENT_RESULT_NAME, Value::Array(source)))
     }
+
+    array_in_place!();
+}
+
+fn apply(source: &mut [Value], _args: &Map<Value>) -> Result<()> {
+    if source.len() <= 1 {
+        return Ok(());
+    }
+
+    let size = source.len();
+    let mut x: usize = 0;
+    let mut rng = rand::thread_rng();
+    for _ in 0..size {
+        let y: usize = rng.gen_range(0..size);
+        source.swap(x, y);
+        x = y;
+    }
+    Ok(())
 }

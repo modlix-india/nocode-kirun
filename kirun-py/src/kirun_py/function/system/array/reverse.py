@@ -27,11 +27,11 @@ class Reverse(AbstractArrayFunction):
     async def internal_execute(
         self, context: FunctionExecutionParameters
     ) -> FunctionOutput:
-        source: List[Any] = list(
-            context.get_arguments().get(
-                AbstractArrayFunction.PARAMETER_ARRAY_SOURCE.get_parameter_name()
-            )
+        source: List[Any] = context.get_arguments().get(
+            AbstractArrayFunction.PARAMETER_ARRAY_SOURCE.get_parameter_name()
         )
+        if not context.is_in_place():
+            source = list(source)
         st: int = context.get_arguments().get(
             AbstractArrayFunction.PARAMETER_INT_SOURCE_FROM.get_parameter_name()
         )

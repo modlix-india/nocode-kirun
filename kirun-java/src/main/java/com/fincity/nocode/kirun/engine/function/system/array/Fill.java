@@ -15,7 +15,7 @@ public class Fill extends AbstractArrayFunction {
 	public Fill() {
 		super("Fill",
 				List.of(PARAMETER_ARRAY_SOURCE, PARAMETER_INT_SOURCE_FROM, PARAMETER_INT_LENGTH,
-						PARAMETER_ANY_ELEMENT),
+						PARAMETER_ANY_ELEMENT, PARAMETER_BOOLEAN_IN_PLACE),
 				EVENT_RESULT_ARRAY);
 	}
 
@@ -39,7 +39,7 @@ public class Fill extends AbstractArrayFunction {
 
 		int add = (srcfrom + length) - source.size();
 
-		source = duplicateArray(source);
+		source = arrayToChange(context, source);
 		if (add > 0) {
 			for (int i = 0; i < add; i++)
 				source.add(JsonNull.INSTANCE);

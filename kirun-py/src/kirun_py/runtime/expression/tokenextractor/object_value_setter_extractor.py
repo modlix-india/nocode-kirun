@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-from typing import Any, List, Optional
+from typing import Any, List, Optional, Tuple, TYPE_CHECKING
 
 from kirun_py.exception.ki_runtime_exception import KIRuntimeException
 from kirun_py.runtime.expression.operation import Operation
@@ -9,6 +9,9 @@ from kirun_py.runtime.expression.tokenextractor.token_value_extractor import Tok
 from kirun_py.util.duplicate import duplicate
 from kirun_py.util.null_check import is_null_value
 from kirun_py.util.string.string_formatter import StringFormatter
+
+if TYPE_CHECKING:
+    from kirun_py.runtime.in_place import InPlaceOwnership
 
 
 class ObjectValueSetterExtractor(TokenValueExtractor):
@@ -42,6 +45,32 @@ class ObjectValueSetterExtractor(TokenValueExtractor):
         self._store = duplicate(self._store)
         self._modify_store(token, value, overwrite, delete_on_null)
 
+    def set_value_in_place(
+        self,
+        token: str,
+        value: Any,
+        overwrite: bool,
+        delete_on_null: bool,
+        ownership: InPlaceOwnership,
+    ) -> None:
+        """The `inPlace` variant of :meth:`set_value`, used by ObjectPutValue. The store is the
+        object to change and is not duplicated. Every existing container along the key that the
+        run does not own is shallow-copied, written into its parent and recorded as owned before
+        the final write, so an object shared with the outside is never changed. The whole key is
+        checked before anything changes: a failing call leaves the store untouched and raises the
+        same message set_value would."""
+        walk, last = self._path_steps(token)
+
+        el = self._store
+        for segment, next_op in walk:
+            el = self._peek_into(el, segment, next_op)
+        self._check_final(el, last)
+
+        el = self._store
+        for segment, next_op in walk:
+            el = self._step_into(el, segment, next_op, ownership)
+        self._put_final(el, last, value, overwrite, delete_on_null)
+
     def _modify_store(
         self,
         string_token: str,
@@ -49,6 +78,20 @@ class ObjectValueSetterExtractor(TokenValueExtractor):
         overwrite: bool,
         delete_on_null: bool,
     ) -> None:
+        walk, last = self._path_steps(string_token)
+
+        el = self._store
+
+        # Navigate to the parent of the final element
+        for segment, next_op in walk:
+            el = self._step_into(el, segment, next_op)
+
+        # Set the final value
+        self._put_final(el, last, value, overwrite, delete_on_null)
+
+    def _path_steps(self, string_token: str) -> Tuple[List[Tuple[str, Operation]], str]:
+        """Splits a key into the segments to walk through (each with the kind of container to
+        create when it is missing) and the last segment, which is the one written."""
         parts = TokenValueExtractor.split_path(string_token)
 
         if len(parts) < 2:
@@ -56,9 +99,9 @@ class ObjectValueSetterExtractor(TokenValueExtractor):
                 StringFormatter.format('Invalid path: $', string_token)
             )
 
-        el = self._store
+        walk: List[Tuple[str, Operation]] = []
 
-        # Navigate to the parent of the final element
+        # Start from index 1 (skip the prefix like 'Data')
         for i in range(1, len(parts) - 1):
             part = parts[i]
             next_part = parts[i + 1]
@@ -82,12 +125,7 @@ class ObjectValueSetterExtractor(TokenValueExtractor):
                         else Operation.OBJECT_OPERATOR
                     )
 
-                if self._is_array_index(segment) and isinstance(el, list):
-                    el = self._get_data_from_array(el, segment, next_op)
-                else:
-                    el = self._get_data_from_object(
-                        el, self._strip_quotes(segment), next_op
-                    )
+                walk.append((segment, next_op))
 
         # Handle the final part (set the value)
         final_part = parts[len(parts) - 1]
@@ -101,16 +139,49 @@ class ObjectValueSetterExtractor(TokenValueExtractor):
                 if self._is_array_index(final_segments[j + 1])
                 else Operation.OBJECT_OPERATOR
             )
+            walk.append((segment, next_op))
 
-            if self._is_array_index(segment) and isinstance(el, list):
-                el = self._get_data_from_array(el, segment, next_op)
-            else:
-                el = self._get_data_from_object(
-                    el, self._strip_quotes(segment), next_op
-                )
+        return walk, final_segments[len(final_segments) - 1]
 
-        # Set the final value
-        last_segment = final_segments[len(final_segments) - 1]
+    def _step_into(
+        self,
+        el: Any,
+        segment: str,
+        next_op: Operation,
+        ownership: Optional[InPlaceOwnership] = None,
+    ) -> Any:
+        if self._is_array_index(segment) and isinstance(el, list):
+            return self._get_data_from_array(el, segment, next_op, ownership)
+        return self._get_data_from_object(el, self._strip_quotes(segment), next_op, ownership)
+
+    def _peek_into(self, el: Any, segment: str, next_op: Operation) -> Any:
+        """:meth:`_step_into` without changing anything: same checks, a missing container is
+        new."""
+        if self._is_array_index(segment) and isinstance(el, list):
+            index = self._check_array_index(el, segment)
+            je = el[index] if index < len(el) else None
+        else:
+            self._check_object(el)
+            je = el.get(self._strip_quotes(segment))
+        if is_null_value(je):
+            return {} if next_op == Operation.OBJECT_OPERATOR else []
+        return je
+
+    def _check_final(self, el: Any, last_segment: str) -> None:
+        """The checks :meth:`_put_final` makes before it writes."""
+        if self._is_array_index(last_segment) and isinstance(el, list):
+            self._check_array_index(el, last_segment)
+        else:
+            self._check_object(el)
+
+    def _put_final(
+        self,
+        el: Any,
+        last_segment: str,
+        value: Any,
+        overwrite: bool,
+        delete_on_null: bool,
+    ) -> None:
         if self._is_array_index(last_segment) and isinstance(el, list):
             self._put_data_in_array(el, last_segment, value, overwrite, delete_on_null)
         else:
@@ -176,7 +247,7 @@ class ObjectValueSetterExtractor(TokenValueExtractor):
         return Operation.OBJECT_OPERATOR
 
     @staticmethod
-    def _get_data_from_array(el: Any, mem: str, next_op: Operation) -> Any:
+    def _check_array_index(el: Any, mem: str) -> int:
         if not isinstance(el, list):
             raise KIRuntimeException(
                 StringFormatter.format('Expected an array but found $', str(el))
@@ -195,6 +266,23 @@ class ObjectValueSetterExtractor(TokenValueExtractor):
             raise KIRuntimeException(
                 StringFormatter.format('Array index is out of bound - $', mem)
             )
+        return index
+
+    @staticmethod
+    def _check_object(el: Any) -> None:
+        if isinstance(el, list) or not isinstance(el, dict):
+            raise KIRuntimeException(
+                StringFormatter.format('Expected an object but found $', str(el))
+            )
+
+    @staticmethod
+    def _get_data_from_array(
+        el: Any,
+        mem: str,
+        next_op: Operation,
+        ownership: Optional[InPlaceOwnership] = None,
+    ) -> Any:
+        index = ObjectValueSetterExtractor._check_array_index(el, mem)
 
         je = el[index] if index < len(el) else None
 
@@ -204,21 +292,37 @@ class ObjectValueSetterExtractor(TokenValueExtractor):
             while len(el) <= index:
                 el.append(None)
             el[index] = je
+            if ownership is not None:
+                ownership.own(je)
+        elif ownership is not None and not ownership.is_owned(je):
+            # In place: an existing child the run does not own is replaced by an owned copy.
+            copy = ownership.owned_copy_of(je)
+            if copy is not je:
+                el[index] = je = copy
 
         return je
 
     @staticmethod
-    def _get_data_from_object(el: Any, mem: str, next_op: Operation) -> Any:
-        if isinstance(el, list) or not isinstance(el, dict):
-            raise KIRuntimeException(
-                StringFormatter.format('Expected an object but found $', str(el))
-            )
+    def _get_data_from_object(
+        el: Any,
+        mem: str,
+        next_op: Operation,
+        ownership: Optional[InPlaceOwnership] = None,
+    ) -> Any:
+        ObjectValueSetterExtractor._check_object(el)
 
         je = el.get(mem)
 
         if is_null_value(je):
             je = {} if next_op == Operation.OBJECT_OPERATOR else []
             el[mem] = je
+            if ownership is not None:
+                ownership.own(je)
+        elif ownership is not None and not ownership.is_owned(je):
+            # In place: an existing child the run does not own is replaced by an owned copy.
+            copy = ownership.owned_copy_of(je)
+            if copy is not je:
+                el[mem] = je = copy
 
         return je
 
@@ -230,24 +334,7 @@ class ObjectValueSetterExtractor(TokenValueExtractor):
         overwrite: bool,
         delete_on_null: bool,
     ) -> None:
-        if not isinstance(el, list):
-            raise KIRuntimeException(
-                StringFormatter.format('Expected an array but found $', str(el))
-            )
-
-        try:
-            index = int(mem)
-        except (ValueError, TypeError):
-            raise KIRuntimeException(
-                StringFormatter.format(
-                    'Expected an array index but found $', mem
-                )
-            )
-
-        if index < 0:
-            raise KIRuntimeException(
-                StringFormatter.format('Array index is out of bound - $', mem)
-            )
+        index = ObjectValueSetterExtractor._check_array_index(el, mem)
 
         # Extend list if necessary
         while len(el) <= index:
@@ -269,10 +356,7 @@ class ObjectValueSetterExtractor(TokenValueExtractor):
         overwrite: bool,
         delete_on_null: bool,
     ) -> None:
-        if isinstance(el, list) or not isinstance(el, dict):
-            raise KIRuntimeException(
-                StringFormatter.format('Expected an object but found $', str(el))
-            )
+        ObjectValueSetterExtractor._check_object(el)
 
         current = el.get(mem)
         if overwrite or is_null_value(current):

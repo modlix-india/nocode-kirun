@@ -16,6 +16,7 @@ export class Sort extends AbstractArrayFunction {
                 Sort.PARAMETER_INT_LENGTH,
                 Sort.PARAMETER_BOOLEAN_ASCENDING,
                 Sort.PARAMETER_KEY_PATH,
+                Sort.PARAMETER_BOOLEAN_IN_PLACE,
             ],
             Sort.EVENT_RESULT_ARRAY,
         );
@@ -47,7 +48,7 @@ export class Sort extends AbstractArrayFunction {
                 EventResult.outputOf(new Map([[AbstractArrayFunction.EVENT_RESULT_NAME, source]])),
             ]);
 
-        source = [...source];
+        if (!context.isInPlace()) source = [...source];
         if (len == -1) len = source.length - start;
 
         if (start < 0 || start >= source.length || start + len > source.length)

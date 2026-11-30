@@ -7,7 +7,11 @@ export class Rotate extends AbstractArrayFunction {
     public constructor() {
         super(
             'Rotate',
-            [Rotate.PARAMETER_ARRAY_SOURCE, Rotate.PARAMETER_ROTATE_LENGTH],
+            [
+                Rotate.PARAMETER_ARRAY_SOURCE,
+                Rotate.PARAMETER_ROTATE_LENGTH,
+                Rotate.PARAMETER_BOOLEAN_IN_PLACE,
+            ],
             Rotate.EVENT_RESULT_ARRAY,
         );
     }
@@ -26,7 +30,7 @@ export class Rotate extends AbstractArrayFunction {
                 EventResult.outputOf(new Map([[AbstractArrayFunction.EVENT_RESULT_NAME, source]])),
             ]);
 
-        source = [...source];
+        if (!context.isInPlace()) source = [...source];
 
         let size: number = source.length;
         rotLen = rotLen % size;

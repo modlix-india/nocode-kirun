@@ -1,0 +1,133 @@
+{
+  "name": "appendInPlace",
+  "namespace": "Bench",
+  "parameters": {
+    "n": {
+      "parameterName": "n",
+      "schema": {
+        "name": "n",
+        "type": "INTEGER"
+      }
+    }
+  },
+  "events": {
+    "output": {
+      "name": "output",
+      "parameters": {
+        "count": {
+          "name": "count",
+          "type": "INTEGER"
+        }
+      }
+    }
+  },
+  "steps": {
+    "create": {
+      "statementName": "create",
+      "namespace": "System.Context",
+      "name": "Create",
+      "parameterMap": {
+        "name": {
+          "a": {
+            "key": "a",
+            "type": "VALUE",
+            "value": "list"
+          }
+        },
+        "schema": {
+          "b": {
+            "key": "b",
+            "type": "VALUE",
+            "value": {
+              "name": "list",
+              "type": "ARRAY",
+              "defaultValue": []
+            }
+          }
+        }
+      }
+    },
+    "loop": {
+      "statementName": "loop",
+      "namespace": "System.Loop",
+      "name": "CountLoop",
+      "parameterMap": {
+        "count": {
+          "c": {
+            "key": "c",
+            "type": "EXPRESSION",
+            "expression": "Arguments.n"
+          }
+        }
+      },
+      "dependentStatements": {
+        "Steps.create.output": true
+      }
+    },
+    "add": {
+      "statementName": "add",
+      "namespace": "System.Array",
+      "name": "InsertLast",
+      "parameterMap": {
+        "source": {
+          "d": {
+            "key": "d",
+            "type": "EXPRESSION",
+            "expression": "Context.list"
+          }
+        },
+        "element": {
+          "e": {
+            "key": "e",
+            "type": "VALUE",
+            "value": {
+              "id": 1,
+              "email": "someone@example.com",
+              "status": "OPEN"
+            }
+          }
+        },
+        "inPlace": {
+          "f": {
+            "key": "f",
+            "type": "VALUE",
+            "value": true
+          }
+        }
+      },
+      "dependentStatements": {
+        "Steps.loop.iteration": true
+      }
+    },
+    "out": {
+      "statementName": "out",
+      "namespace": "System",
+      "name": "GenerateEvent",
+      "parameterMap": {
+        "eventName": {
+          "g": {
+            "key": "g",
+            "type": "VALUE",
+            "value": "output"
+          }
+        },
+        "results": {
+          "h": {
+            "key": "h",
+            "type": "VALUE",
+            "value": {
+              "name": "count",
+              "value": {
+                "isExpression": true,
+                "value": "Context.list.length"
+              }
+            }
+          }
+        }
+      },
+      "dependentStatements": {
+        "Steps.loop.output": true
+      }
+    }
+  }
+}

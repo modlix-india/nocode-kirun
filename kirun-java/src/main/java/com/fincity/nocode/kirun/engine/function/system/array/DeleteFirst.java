@@ -14,7 +14,7 @@ import reactor.core.publisher.Mono;
 public class DeleteFirst extends AbstractArrayFunction {
 
 	public DeleteFirst() {
-		super("DeleteFirst", List.of(PARAMETER_ARRAY_SOURCE), EVENT_RESULT_ARRAY);
+		super("DeleteFirst", List.of(PARAMETER_ARRAY_SOURCE, PARAMETER_BOOLEAN_IN_PLACE), EVENT_RESULT_ARRAY);
 	}
 
 	@Override
@@ -27,7 +27,7 @@ public class DeleteFirst extends AbstractArrayFunction {
 		if (source.isEmpty())
 			throw new KIRuntimeException("Given source array is empty");
 
-		source = duplicateArray(source);
+		source = arrayToChange(context, source);
 		source.remove(0);
 
 		return Mono.just(new FunctionOutput(List.of(EventResult.outputOf(Map.of(EVENT_RESULT_NAME, source)))));

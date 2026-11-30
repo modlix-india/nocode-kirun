@@ -17,6 +17,7 @@ export class RemoveDuplicates extends AbstractArrayFunction {
                 RemoveDuplicates.PARAMETER_ARRAY_SOURCE,
                 RemoveDuplicates.PARAMETER_INT_SOURCE_FROM,
                 RemoveDuplicates.PARAMETER_INT_LENGTH,
+                RemoveDuplicates.PARAMETER_BOOLEAN_IN_PLACE,
             ],
             RemoveDuplicates.EVENT_RESULT_ARRAY,
         );
@@ -45,7 +46,7 @@ export class RemoveDuplicates extends AbstractArrayFunction {
                 ),
             );
 
-        const ja: any[] = [...source];
+        const ja: any[] = context.isInPlace() ? source : [...source];
         const to = srcfrom + length;
 
         for (let i = to - 1; i >= srcfrom; i--) {

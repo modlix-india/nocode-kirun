@@ -10,6 +10,7 @@ from kirun_py.hybrid_repository import HybridRepository
 from kirun_py.runtime.ki_runtime import KIRuntime
 from kirun_py.runtime.function_execution_parameters import FunctionExecutionParameters
 from kirun_py.runtime.context_element import ContextElement
+from kirun_py.runtime.in_place import InPlace, InPlaceKind, InPlaceOwnership, InPlaceTarget
 from kirun_py.runtime.statement_execution import StatementExecution
 from kirun_py.runtime.statement_message import StatementMessage
 from kirun_py.runtime.statement_message_type import StatementMessageType
@@ -76,6 +77,7 @@ from kirun_py.util.string.string_builder import StringBuilder
 __all__ = [
     'KIRunFunctionRepository', 'KIRunSchemaRepository', 'Repository', 'HybridRepository',
     'KIRuntime', 'FunctionExecutionParameters', 'ContextElement',
+    'InPlace', 'InPlaceKind', 'InPlaceOwnership', 'InPlaceTarget',
     'StatementExecution', 'StatementMessage', 'StatementMessageType',
     'ExecutionGraph', 'GraphVertex', 'GraphVertexType',
     'Expression', 'ExpressionEvaluator', 'Operation', 'ExpressionToken',

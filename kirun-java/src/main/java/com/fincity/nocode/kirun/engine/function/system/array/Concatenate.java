@@ -13,7 +13,7 @@ import reactor.core.publisher.Mono;
 public class Concatenate extends AbstractArrayFunction {
 
 	public Concatenate() {
-		super("Concatenate", List.of(PARAMETER_ARRAY_SOURCE, PARAMETER_ARRAY_SECOND_SOURCE), EVENT_RESULT_ARRAY);
+		super("Concatenate", List.of(PARAMETER_ARRAY_SOURCE, PARAMETER_ARRAY_SECOND_SOURCE, PARAMETER_BOOLEAN_IN_PLACE), EVENT_RESULT_ARRAY);
 	}
 
 	@Override
@@ -29,6 +29,15 @@ public class Concatenate extends AbstractArrayFunction {
 
 		if (secondSource.isJsonNull() || secondSource.isEmpty())
 			return Mono.just(new FunctionOutput(List.of(EventResult.outputOf(Map.of(EVENT_RESULT_NAME, source)))));
+
+		if (context.isInPlace()) {
+			// Append onto source itself. The size is read once, so concatenating an array with
+			// itself doubles it instead of looping forever.
+			int count = secondSource.size();
+			for (int i = 0; i < count; i++)
+				source.add(secondSource.get(i));
+			return Mono.just(new FunctionOutput(List.of(EventResult.outputOf(Map.of(EVENT_RESULT_NAME, source)))));
+		}
 
 		source = duplicateArray(source);
 		source.addAll(secondSource);

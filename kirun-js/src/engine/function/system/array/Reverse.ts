@@ -12,6 +12,7 @@ export class Reverse extends AbstractArrayFunction {
                 Reverse.PARAMETER_ARRAY_SOURCE,
                 Reverse.PARAMETER_INT_SOURCE_FROM,
                 Reverse.PARAMETER_INT_LENGTH,
+                Reverse.PARAMETER_BOOLEAN_IN_PLACE,
             ],
             Reverse.EVENT_RESULT_ARRAY,
         );
@@ -37,7 +38,7 @@ export class Reverse extends AbstractArrayFunction {
                 'Please provide start point between the start and end indexes or provide the length which was less than the source size ',
             );
 
-        source = [...source];
+        if (!context.isInPlace()) source = [...source];
 
         let endpoint: number = st + len - 1;
         while (st <= endpoint) {

@@ -15,7 +15,7 @@ import reactor.core.publisher.Mono;
 public class Rotate extends AbstractArrayFunction {
 
 	public Rotate() {
-		super("Rotate", List.of(PARAMETER_ARRAY_SOURCE, PARAMETER_ROTATE_LENGTH), EVENT_RESULT_ARRAY);
+		super("Rotate", List.of(PARAMETER_ARRAY_SOURCE, PARAMETER_ROTATE_LENGTH, PARAMETER_BOOLEAN_IN_PLACE), EVENT_RESULT_ARRAY);
 	}
 
 	@Override
@@ -36,7 +36,7 @@ public class Rotate extends AbstractArrayFunction {
 		int size = source.size();
 		rotLen = rotLen % size;
 
-		source = duplicateArray(source);
+		source = arrayToChange(context, source);
 		rotate(source, 0, rotLen - 1);
 		rotate(source, rotLen, size - 1);
 		rotate(source, 0, size - 1);

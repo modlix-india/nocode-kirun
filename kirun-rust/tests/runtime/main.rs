@@ -10,6 +10,7 @@ mod ki_runtime_debug_integration_test;
 mod ki_runtime_dependency_test;
 mod ki_runtime_extended;
 mod ki_runtime_fib_test;
+mod ki_runtime_in_place_test;
 mod ki_runtime_function_in_function;
 mod ki_runtime_iteration_guard_test;
 mod ki_runtime_java_parity_test;

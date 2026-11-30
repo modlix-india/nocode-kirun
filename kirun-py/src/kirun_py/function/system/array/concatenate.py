@@ -32,6 +32,18 @@ class Concatenate(AbstractArrayFunction):
             AbstractArrayFunction.PARAMETER_ARRAY_SECOND_SOURCE.get_parameter_name()
         )
 
+        if context.is_in_place():
+            # Append onto source itself. The length is read once, so concatenating a list with
+            # itself doubles it instead of looping forever.
+            count = len(second_source)
+            for i in range(count):
+                source.append(second_source[i])
+            return FunctionOutput([
+                EventResult.output_of(
+                    {AbstractArrayFunction.EVENT_RESULT_NAME: source}
+                )
+            ])
+
         return FunctionOutput([
             EventResult.output_of(
                 {AbstractArrayFunction.EVENT_RESULT_NAME: source + second_source}

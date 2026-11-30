@@ -7,7 +7,11 @@ export class AddFirst extends AbstractArrayFunction {
     public constructor() {
         super(
             'AddFirst',
-            [AbstractArrayFunction.PARAMETER_ARRAY_SOURCE, AbstractArrayFunction.PARAMETER_ANY],
+            [
+                AbstractArrayFunction.PARAMETER_ARRAY_SOURCE,
+                AbstractArrayFunction.PARAMETER_ANY,
+                AbstractArrayFunction.PARAMETER_BOOLEAN_IN_PLACE,
+            ],
             AbstractArrayFunction.EVENT_RESULT_ARRAY,
         );
     }
@@ -21,7 +25,7 @@ export class AddFirst extends AbstractArrayFunction {
             ?.getArguments()
             ?.get(AbstractArrayFunction.PARAMETER_ANY.getParameterName());
 
-        source = [...source];
+        if (!context.isInPlace()) source = [...source];
 
         if (source.length == 0) {
             source.push(input);

@@ -12,6 +12,7 @@ export class Delete extends AbstractArrayFunction {
             [
                 AbstractArrayFunction.PARAMETER_ARRAY_SOURCE,
                 AbstractArrayFunction.PARAMETER_ANY_VAR_ARGS,
+                AbstractArrayFunction.PARAMETER_BOOLEAN_IN_PLACE,
             ],
             AbstractArrayFunction.EVENT_RESULT_ARRAY,
         );
@@ -43,6 +44,18 @@ export class Delete extends AbstractArrayFunction {
                 if (!indexes.has(i) && PrimitiveUtil.compare(source[i], arg) == 0)
                     indexes.add(i);
             }
+        }
+
+        if (context.isInPlace()) {
+            // Compact the kept elements to the front of the same array.
+            let kept = 0;
+            for (let i = 0; i < source.length; i++) {
+                if (!indexes.has(i)) source[kept++] = source[i];
+            }
+            source.length = kept;
+            return new FunctionOutput([
+                EventResult.outputOf(new Map([[AbstractArrayFunction.EVENT_RESULT_NAME, source]])),
+            ]);
         }
 
         return new FunctionOutput([

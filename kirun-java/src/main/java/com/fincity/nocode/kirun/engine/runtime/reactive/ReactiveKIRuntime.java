@@ -42,6 +42,10 @@ import com.fincity.nocode.kirun.engine.model.ParameterReference;
 import com.fincity.nocode.kirun.engine.model.ParameterReferenceType;
 import com.fincity.nocode.kirun.engine.model.Statement;
 import com.fincity.nocode.kirun.engine.reactive.ReactiveRepository;
+import com.fincity.nocode.kirun.engine.runtime.InPlace;
+import com.fincity.nocode.kirun.engine.runtime.InPlaceKind;
+import com.fincity.nocode.kirun.engine.runtime.InPlaceOwnership;
+import com.fincity.nocode.kirun.engine.runtime.InPlaceTarget;
 import com.fincity.nocode.kirun.engine.runtime.StatementExecution;
 import com.fincity.nocode.kirun.engine.runtime.StatementMessageType;
 import com.fincity.nocode.kirun.engine.runtime.expression.ExpressionEvaluator;
@@ -194,6 +198,10 @@ public class ReactiveKIRuntime extends AbstractReactiveFunction implements IDefi
 
 		inContext.addTokenValueExtractor(new ArgumentsTokenValueExtractor(
 				inContext.getArguments() == null ? Map.of() : inContext.getArguments()));
+
+		// Every execution starts owning nothing, so in-place steps never change an object that came
+		// from outside this run (see InPlace).
+		inContext.setInPlaceOwnership(new InPlaceOwnership());
 
 		// Create debug collector if debug mode enabled
 		if (this.debugMode) {
@@ -727,6 +735,8 @@ public class ReactiveKIRuntime extends AbstractReactiveFunction implements IDefi
 				throw ex;
 			}
 
+			InPlaceTarget inPlaceTarget = this.resolveInPlaceTarget(inContext, s, fun, arguments);
+
 			// Start debug step tracking
 			String stepId = null;
 			if (inContext.getDebugCollector() != null) {
@@ -743,6 +753,8 @@ public class ReactiveKIRuntime extends AbstractReactiveFunction implements IDefi
 			final String finalStepId = stepId; // For lambda capture
 
 			ReactiveFunctionExecutionParameters fep = this.childParameters(inContext, fun, vertex, arguments);
+			if (inPlaceTarget != null)
+				fep.setInPlaceTarget(inPlaceTarget);
 
 			// Deferred so a function that throws instead of returning an error is traced too.
 			return Mono.defer(() -> fun.execute(fep))
@@ -774,9 +786,12 @@ public class ReactiveKIRuntime extends AbstractReactiveFunction implements IDefi
 						boolean isOutput = er.getName()
 								.equals(Event.OUTPUT);
 
+						// In place, the result is the changed object itself: stored as is, not rebuilt.
 						inContext.getSteps()
 								.computeIfAbsent(s.getStatementName(), k -> new ConcurrentHashMap<>())
-								.put(er.getName(), resolveInternalExpressions(er.getResult(), inContext));
+								.put(er.getName(), inPlaceTarget != null && er.getResult() != null
+										? new HashMap<>(er.getResult())
+										: resolveInternalExpressions(er.getResult(), inContext));
 
 						// End debug step with success
 						if (inContext.getDebugCollector() != null && finalStepId != null) {
@@ -812,6 +827,47 @@ public class ReactiveKIRuntime extends AbstractReactiveFunction implements IDefi
 
 					});
 		});
+	}
+
+	/**
+	 * Decides whether the {@code inPlace} flag applies to this statement. It applies only when the
+	 * function supports it, the {@code inPlace} argument is boolean true, {@code source} is a single
+	 * EXPRESSION that is a plain Context path, and the value there is the one evaluation gave and has
+	 * the right type. Otherwise null is returned and the step runs exactly as it does without the
+	 * flag.
+	 */
+	private InPlaceTarget resolveInPlaceTarget(ReactiveFunctionExecutionParameters inContext, Statement s,
+			ReactiveFunction fun, Map<String, JsonElement> arguments) {
+
+		if (fun instanceof IDefinitionBasedFunction || !(fun instanceof AbstractReactiveFunction arf))
+			return null;
+
+		InPlaceKind kind = arf.getInPlaceKind();
+		if (kind == null)
+			return null;
+
+		JsonElement flag = arguments.get(InPlace.PARAMETER_NAME);
+		if (flag == null || !flag.isJsonPrimitive() || !flag.getAsJsonPrimitive()
+				.isBoolean() || !flag.getAsBoolean())
+			return null;
+
+		InPlaceOwnership ownership = inContext.getInPlaceOwnership();
+		if (ownership == null || s.getParameterMap() == null)
+			return null;
+
+		Map<String, ParameterReference> refs = s.getParameterMap()
+				.get(InPlace.SOURCE_PARAMETER_NAME);
+		if (refs == null || refs.size() != 1)
+			return null;
+
+		ParameterReference ref = refs.values()
+				.iterator()
+				.next();
+		if (ref == null || ref.getType() != ParameterReferenceType.EXPRESSION)
+			return null;
+
+		return InPlace.resolveTarget(inContext.getContext(), ref.getExpression(),
+				arguments.get(InPlace.SOURCE_PARAMETER_NAME), kind, ownership);
 	}
 
 	private Map<String, JsonElement> resolveInternalExpressions(Map<String, JsonElement> result,

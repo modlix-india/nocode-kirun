@@ -128,6 +128,14 @@ browser keeps kirun-js):
   `Context.x`, `Steps.s.e.p`, optionally `?? default`) to an object or array
   (`write_back_validated_source`, `TokenValueExtractor::write_back`).
 
+* **`inPlace`** (2.3.0, both ports, no kirun-java counterpart): a function that supports it
+  implements `in_place()` / `execute_in_place()` (`function/mod.rs`); array functions share one
+  sync `apply(&mut Vec<Value>, &Map<Value>)` for the copying and the in-place path
+  (`array_in_place!`). The runtime (`execute_vertex`, `in_place_target`) leaves `source` out of the
+  arguments, changes the value under one context write lock, and records the result as a
+  `StepAlias` that the Steps extractor follows. `put_step_result` / `remove_steps` keep the alias
+  table in step with the Steps map.
+
 Not reproduced: kirun-java's sharing of JSON objects by reference beyond `ValidateSchema` (a callee
 changing its caller's argument object, a loop's `each` changing the array it came from), kirun-java's 32-bit `float` arithmetic on decimals parsed from text, NaN and
 Infinity values, output orders kirun-java takes from hash sets that change per JVM run, and the

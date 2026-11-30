@@ -9,7 +9,11 @@ export class InsertLast extends AbstractArrayFunction {
     public constructor() {
         super(
             'InsertLast',
-            [InsertLast.PARAMETER_ARRAY_SOURCE, InsertLast.PARAMETER_ANY],
+            [
+                InsertLast.PARAMETER_ARRAY_SOURCE,
+                InsertLast.PARAMETER_ANY,
+                InsertLast.PARAMETER_BOOLEAN_IN_PLACE,
+            ],
             InsertLast.EVENT_RESULT_ARRAY,
         );
     }
@@ -21,7 +25,7 @@ export class InsertLast extends AbstractArrayFunction {
 
         var output = context?.getArguments()?.get(InsertLast.PARAMETER_ANY.getParameterName());
 
-        source = [...source];
+        if (!context.isInPlace()) source = [...source];
 
         source.push(output);
         return new FunctionOutput([

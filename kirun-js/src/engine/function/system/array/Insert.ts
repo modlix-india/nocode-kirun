@@ -9,7 +9,12 @@ export class Insert extends AbstractArrayFunction {
     public constructor() {
         super(
             'Insert',
-            [Insert.PARAMETER_ARRAY_SOURCE, Insert.PARAMETER_INT_OFFSET, Insert.PARAMETER_ANY],
+            [
+                Insert.PARAMETER_ARRAY_SOURCE,
+                Insert.PARAMETER_INT_OFFSET,
+                Insert.PARAMETER_ANY,
+                Insert.PARAMETER_BOOLEAN_IN_PLACE,
+            ],
             Insert.EVENT_RESULT_ARRAY,
         );
     }
@@ -28,7 +33,7 @@ export class Insert extends AbstractArrayFunction {
         if (isNullValue(output) || isNullValue(offset) || offset > source.length)
             throw new KIRuntimeException('Please provide valid resources to insert at the correct location');
 
-        source = [...source];
+        if (!context.isInPlace()) source = [...source];
 
         if (source.length == 0) {
             if (offset == 0) source.push(output);

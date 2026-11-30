@@ -17,7 +17,8 @@ public class RemoveDuplicates extends AbstractArrayFunction {
     public RemoveDuplicates() {
 
         super("RemoveDuplicates", List.of(AbstractArrayFunction.PARAMETER_ARRAY_SOURCE,
-                AbstractArrayFunction.PARAMETER_INT_SOURCE_FROM, AbstractArrayFunction.PARAMETER_INT_LENGTH),
+                AbstractArrayFunction.PARAMETER_INT_SOURCE_FROM, AbstractArrayFunction.PARAMETER_INT_LENGTH,
+                AbstractArrayFunction.PARAMETER_BOOLEAN_IN_PLACE),
                 AbstractArrayFunction.EVENT_RESULT_ARRAY);
     }
 
@@ -44,13 +45,15 @@ public class RemoveDuplicates extends AbstractArrayFunction {
                             srcFrom + length,
                             source.size()));
 
-        JsonArray ja = source.deepCopy();
+        JsonArray ja = context.isInPlace() ? source : source.deepCopy();
         int to = srcFrom + length;
 
+        // As kirun-rust and kirun-js: of equal elements the first is kept (each later one that has an
+        // equal element before it is removed). kirun-java used to keep the last.
         for (int i = to - 1; i >= srcFrom; i--) {
             for (int j = i - 1; j >= srcFrom; j--) {
                 if (ja.get(i).equals(ja.get(j))) {
-                    ja.remove(j);
+                    ja.remove(i);
                     break;
                 }
             }
