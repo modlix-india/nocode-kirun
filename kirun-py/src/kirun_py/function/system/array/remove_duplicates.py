@@ -47,7 +47,7 @@ class RemoveDuplicates(AbstractArrayFunction):
                 f'as the array size is {len(source)}'
             )
 
-        ja: List[Any] = list(source)
+        ja: List[Any] = source if context.is_in_place() else list(source)
         to = srcfrom + length
 
         i = to - 1

@@ -34,7 +34,8 @@ class Shuffle(AbstractArrayFunction):
                 )
             ])
 
-        source = list(source)
+        if not context.is_in_place():
+            source = list(source)
         size: int = len(source)
         x: int = 0
 

@@ -13,6 +13,9 @@ import com.fincity.nocode.kirun.engine.json.schema.type.Type;
 import com.fincity.nocode.kirun.engine.model.Event;
 import com.fincity.nocode.kirun.engine.model.FunctionSignature;
 import com.fincity.nocode.kirun.engine.model.Parameter;
+import com.fincity.nocode.kirun.engine.runtime.InPlace;
+import com.fincity.nocode.kirun.engine.runtime.InPlaceKind;
+import com.fincity.nocode.kirun.engine.runtime.reactive.ReactiveFunctionExecutionParameters;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonPrimitive;
 
@@ -76,6 +79,14 @@ public abstract class AbstractArrayFunction extends AbstractReactiveFunction {
 	protected static final Parameter PARAMETER_BOOLEAN_DEEP_COPY = Parameter.of("deepCopy",
 			Schema.ofBoolean("deepCopy").setDefaultValue(new JsonPrimitive(true)));
 
+	/**
+	 * Opt-in: change the array at the {@code source} Context path instead of a copy of it. Applies
+	 * only when {@code source} is a plain Context path to an existing array (see runtime/InPlace);
+	 * otherwise the function behaves exactly as without it.
+	 */
+	public static final Parameter PARAMETER_BOOLEAN_IN_PLACE = Parameter.of(InPlace.PARAMETER_NAME,
+			Schema.ofBoolean(InPlace.PARAMETER_NAME).setDefaultValue(new JsonPrimitive(false)));
+
 	protected static final Parameter PARAMETER_BOOLEAN_ASCENDING = Parameter.of("ascending",
 			Schema.ofBoolean("ascending").setDefaultValue(new JsonPrimitive(true)));
 
@@ -114,6 +125,17 @@ public abstract class AbstractArrayFunction extends AbstractReactiveFunction {
 	@Override
 	public FunctionSignature getSignature() {
 		return this.signature;
+	}
+
+	@Override
+	public InPlaceKind getInPlaceKind() {
+		return this.signature.getParameters()
+				.containsKey(InPlace.PARAMETER_NAME) ? InPlaceKind.ARRAY : null;
+	}
+
+	/** The array to change: source itself when the step runs in place, otherwise a copy of it. */
+	protected JsonArray arrayToChange(ReactiveFunctionExecutionParameters context, JsonArray source) {
+		return context.isInPlace() ? source : duplicateArray(source);
 	}
 
 	public JsonArray duplicateArray(JsonArray array) {

@@ -13,7 +13,7 @@ import reactor.core.publisher.Mono;
 public class InsertLast extends AbstractArrayFunction {
 
 	public InsertLast() {
-		super("InsertLast", List.of(PARAMETER_ARRAY_SOURCE, PARAMETER_ANY_ELEMENT), EVENT_RESULT_ARRAY);
+		super("InsertLast", List.of(PARAMETER_ARRAY_SOURCE, PARAMETER_ANY_ELEMENT, PARAMETER_BOOLEAN_IN_PLACE), EVENT_RESULT_ARRAY);
 	}
 
 	@Override
@@ -26,7 +26,7 @@ public class InsertLast extends AbstractArrayFunction {
 		var output = context.getArguments()
 				.get(PARAMETER_ANY_ELEMENT.getParameterName());
 
-		source = duplicateArray(source);
+		source = arrayToChange(context, source);
 		source.add(output);
 
 		return Mono.just(new FunctionOutput(List.of(EventResult.outputOf(Map.of(EVENT_RESULT_NAME, source)))));

@@ -26,9 +26,21 @@ public class ReactiveArgumentsValidationUtil {
 	public static Mono<Map<String, JsonElement>> validateArguments(FunctionSignature signature,
 	        final Map<String, JsonElement> arguments, ReactiveRepository<Schema> repository,
 	        StatementExecution statementExecution) {
+		return validateArguments(signature, arguments, repository, statementExecution, null);
+	}
+
+	/**
+	 * Validates every argument except {@code skipParameter}, which is left out of the result (used
+	 * by the {@code inPlace} flag: the runtime already checked the type of {@code source}, and the
+	 * caller puts it back as the very object to change).
+	 */
+	public static Mono<Map<String, JsonElement>> validateArguments(FunctionSignature signature,
+	        final Map<String, JsonElement> arguments, ReactiveRepository<Schema> repository,
+	        StatementExecution statementExecution, String skipParameter) {
 
 		return Flux.fromIterable(signature.getParameters()
 		        .entrySet())
+		        .filter(e -> skipParameter == null || !skipParameter.equals(e.getKey()))
 		        .flatMap(e -> validateArgument(arguments, repository, e, e.getValue())
 
 		                .onErrorMap(sve ->

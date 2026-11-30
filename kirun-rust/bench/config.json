@@ -1,6 +1,7 @@
 {
   "fibonacci": { "n": 1000, "warmup": 3, "runs": 15 },
   "loopsum": { "n": 100000, "warmup": 1, "runs": 5 },
+  "append": { "n": [1000, 2000, 4000], "warmup": 1, "runs": 3 },
   "expression": {
     "expression": "Arguments.a * 2 + Arguments.b[3].x - (Arguments.c ?? 5) > 10 and Arguments.name = 'kirun'",
     "args": { "a": 7, "b": [{ "x": 1 }, { "x": 2 }, { "x": 3 }, { "x": 4 }], "c": null, "name": "kirun" },

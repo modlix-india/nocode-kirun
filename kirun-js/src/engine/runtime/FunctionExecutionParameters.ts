@@ -3,6 +3,7 @@ import { Schema } from '../json/schema/Schema';
 import { Repository } from '../Repository';
 import UUID from '../util/UUID';
 import { ContextElement } from './ContextElement';
+import { InPlaceOwnership, InPlaceTarget } from './InPlace';
 import { TokenValueExtractor } from './expression/tokenextractor/TokenValueExtractor';
 import { StatementExecution } from './StatementExecution';
 import { ContextTokenValueExtractor } from './tokenextractor/ContextTokenValueExtractor';
@@ -19,6 +20,11 @@ export class FunctionExecutionParameters {
     private schemaRepository: Repository<Schema>;
     private executionId: string;
     private executionContext: Map<string, any> = new Map();
+
+    // In-place support (see InPlace.ts). The ownership belongs to one KIRuntime execution; the
+    // target is set only on the parameters of a single step that runs in place.
+    private inPlaceOwnership?: InPlaceOwnership;
+    private inPlaceTarget?: InPlaceTarget;
 
     private valueExtractors: Map<string, TokenValueExtractor> = new Map();
 
@@ -129,6 +135,33 @@ export class FunctionExecutionParameters {
 
     public getExecutionContext(): Map<string, any> {
         return this.executionContext;
+    }
+
+    /** The objects this KIRuntime execution owns and may change in place. */
+    public getInPlaceOwnership(): InPlaceOwnership | undefined {
+        return this.inPlaceOwnership;
+    }
+
+    public setInPlaceOwnership(ownership: InPlaceOwnership): FunctionExecutionParameters {
+        this.inPlaceOwnership = ownership;
+        return this;
+    }
+
+    /**
+     * When set, the `inPlace` flag applies to this step: the function changes
+     * `getInPlaceTarget().getValue()` (which is also its `source` argument) instead of a copy.
+     */
+    public getInPlaceTarget(): InPlaceTarget | undefined {
+        return this.inPlaceTarget;
+    }
+
+    public setInPlaceTarget(target: InPlaceTarget | undefined): FunctionExecutionParameters {
+        this.inPlaceTarget = target;
+        return this;
+    }
+
+    public isInPlace(): boolean {
+        return this.inPlaceTarget !== undefined;
     }
 
 }

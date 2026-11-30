@@ -17,7 +17,7 @@ public class Shuffle extends AbstractArrayFunction {
 	private static final Random rand = new Random();
 
 	public Shuffle() {
-		super("Shuffle", List.of(PARAMETER_ARRAY_SOURCE), EVENT_RESULT_ARRAY);
+		super("Shuffle", List.of(PARAMETER_ARRAY_SOURCE, PARAMETER_BOOLEAN_IN_PLACE), EVENT_RESULT_ARRAY);
 	}
 
 	@Override
@@ -30,7 +30,7 @@ public class Shuffle extends AbstractArrayFunction {
 
 		int x = 0;
 		int size = source.size();
-		source = duplicateArray(source);
+		source = arrayToChange(context, source);
 
 		for (int i = 0; i < size; i++) {
 			int y = rand.nextInt(0, size) % size;

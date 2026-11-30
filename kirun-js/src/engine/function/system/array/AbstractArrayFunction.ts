@@ -5,6 +5,7 @@ import { Event } from '../../../model/Event';
 import { FunctionSignature } from '../../../model/FunctionSignature';
 import { Parameter } from '../../../model/Parameter';
 import { Namespaces } from '../../../namespaces/Namespaces';
+import { InPlace, InPlaceKind } from '../../../runtime/InPlace';
 import { MapUtil } from '../../../util/MapUtil';
 import { AbstractFunction } from '../../AbstractFunction';
 
@@ -145,6 +146,16 @@ export abstract class AbstractArrayFunction extends AbstractFunction {
         'deepCopy',
         Schema.ofBoolean('deepCopy').setDefaultValue(true),
     );
+
+    /**
+     * Opt-in: change the array at the `source` Context path instead of a copy of it. Applies only
+     * when `source` is a plain Context path to an existing array (see runtime/InPlace.ts);
+     * otherwise the function behaves exactly as without it.
+     */
+    public static readonly PARAMETER_BOOLEAN_IN_PLACE: Parameter = Parameter.of(
+        InPlace.PARAMETER_NAME,
+        Schema.ofBoolean(InPlace.PARAMETER_NAME).setDefaultValue(false),
+    );
     public static readonly PARAMETER_ANY: Parameter = Parameter.of(
         'element',
         Schema.ofAny('element'),
@@ -181,5 +192,11 @@ export abstract class AbstractArrayFunction extends AbstractFunction {
 
     public getSignature(): FunctionSignature {
         return this.signature;
+    }
+
+    public getInPlaceKind(): InPlaceKind | undefined {
+        return this.signature.getParameters().has(InPlace.PARAMETER_NAME)
+            ? InPlaceKind.ARRAY
+            : undefined;
     }
 }

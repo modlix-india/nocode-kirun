@@ -41,9 +41,12 @@ public class ForEachLoop extends AbstractReactiveFunction {
 
 	@Override
 	protected Mono<FunctionOutput> internalExecute(ReactiveFunctionExecutionParameters context) {
-		JsonArray source = context.getArguments()
+		// Walk a snapshot: a step inside the loop may change this very array in place (`inPlace`),
+		// and the loop must still end after the items it started with.
+		JsonArray source = new JsonArray();
+		source.addAll(context.getArguments()
 		        .get(SOURCE)
-		        .getAsJsonArray();
+		        .getAsJsonArray());
 
 		String statementName = context.getStatementExecution() == null ? null
 		        : context.getStatementExecution()

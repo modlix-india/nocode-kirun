@@ -12,6 +12,7 @@ export class DeleteFrom extends AbstractArrayFunction {
                 DeleteFrom.PARAMETER_ARRAY_SOURCE,
                 DeleteFrom.PARAMETER_INT_SOURCE_FROM,
                 DeleteFrom.PARAMETER_INT_LENGTH,
+                DeleteFrom.PARAMETER_BOOLEAN_IN_PLACE,
             ],
             DeleteFrom.EVENT_RESULT_ARRAY,
         );
@@ -32,7 +33,7 @@ export class DeleteFrom extends AbstractArrayFunction {
 
         if (source.length == 0) throw new KIRuntimeException('There are no elements to be deleted');
 
-        source = [...source];
+        if (!context.isInPlace()) source = [...source];
         if (start >= source.length || start < 0)
             throw new KIRuntimeException(
                 'The int source for the array should be in between 0 and length of the array ',

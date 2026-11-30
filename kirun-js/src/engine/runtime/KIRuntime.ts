@@ -32,6 +32,7 @@ import { ArgumentsTokenValueExtractor } from './tokenextractor/ArgumentsTokenVal
 import { OutputMapTokenValueExtractor } from './tokenextractor/OutputMapTokenValueExtractor';
 import { ContextTokenValueExtractor } from './tokenextractor/ContextTokenValueExtractor';
 import { DebugCollector } from './debug/DebugCollector';
+import { InPlace, InPlaceOwnership, InPlaceTarget } from './InPlace';
 
 export class KIRuntime extends AbstractFunction {
     private static readonly PARAMETER_NEEDS_A_VALUE: string = 'Parameter "$" needs a value';
@@ -132,6 +133,10 @@ export class KIRuntime extends AbstractFunction {
         if (!inContext.getEvents()) inContext.setEvents(new Map());
 
         if (!inContext.getSteps()) inContext.setSteps(new Map());
+
+        // Every execution starts owning nothing, so in-place steps never change an object that
+        // came from outside this run (see InPlace.ts).
+        inContext.setInPlaceOwnership(new InPlaceOwnership());
 
         if (inContext.getArguments()) {
             inContext.addTokenValueExtractor(
@@ -443,6 +448,13 @@ export class KIRuntime extends AbstractFunction {
             paramSet ?? new Map(),
         );
 
+        const inPlaceTarget: InPlaceTarget | undefined = this.resolveInPlaceTarget(
+            inContext,
+            s,
+            fun,
+            args,
+        );
+
         // Record step start
         let stepId: string | undefined;
         const debugCollector = this.debugMode ? DebugCollector.getInstance() : undefined;
@@ -495,7 +507,8 @@ export class KIRuntime extends AbstractFunction {
                 .setSteps(inContext.getSteps()!)
                 .setStatementExecution(vertex.getData())
                 .setCount(inContext.getCount())
-                .setExecutionContext(inContext.getExecutionContext());
+                .setExecutionContext(inContext.getExecutionContext())
+                .setInPlaceTarget(inPlaceTarget);
         }
 
         let result: FunctionOutput;
@@ -515,10 +528,18 @@ export class KIRuntime extends AbstractFunction {
                 inContext.getSteps()!.set(s.getStatementName(), new Map());
             }
 
-            inContext
-                .getSteps()!
-                .get(s.getStatementName())!
-                .set(er.getName(), this.resolveInternalExpressions(er.getResult(), inContext));
+            if (inPlaceTarget) {
+                // The result is the changed object itself: stored as is, not rebuilt.
+                inContext
+                    .getSteps()!
+                    .get(s.getStatementName())!
+                    .set(er.getName(), new Map(er.getResult()));
+            } else {
+                inContext
+                    .getSteps()!
+                    .get(s.getStatementName())!
+                    .set(er.getName(), this.resolveInternalExpressions(er.getResult(), inContext));
+            }
         } catch (error: any) {
             const executionError = error?.message || String(error);
 
@@ -563,6 +584,41 @@ export class KIRuntime extends AbstractFunction {
                 }
             }
         }
+    }
+
+    /**
+     * Decides whether the `inPlace` flag applies to this statement. It applies only when the
+     * function supports it, the `inPlace` argument is true, `source` is a single EXPRESSION that
+     * is a plain Context path, and the value there exists and has the right type. Otherwise
+     * undefined is returned and the step runs exactly as it does without the flag.
+     */
+    private resolveInPlaceTarget(
+        inContext: FunctionExecutionParameters,
+        s: Statement,
+        fun: Function,
+        args: Map<string, any>,
+    ): InPlaceTarget | undefined {
+        if (fun instanceof KIRuntime || !(fun instanceof AbstractFunction)) return undefined;
+
+        const kind = fun.getInPlaceKind();
+        if (!kind || args.get(InPlace.PARAMETER_NAME) !== true) return undefined;
+
+        const ownership = inContext.getInPlaceOwnership();
+        if (!ownership) return undefined;
+
+        const refs = s.getParameterMap()?.get(InPlace.SOURCE_PARAMETER_NAME);
+        if (!refs || refs.size !== 1) return undefined;
+
+        const ref: ParameterReference = refs.values().next().value!;
+        if (ref?.getType() !== ParameterReferenceType.EXPRESSION) return undefined;
+
+        return InPlace.resolveTarget(
+            inContext.getContext(),
+            ref.getExpression(),
+            args.get(InPlace.SOURCE_PARAMETER_NAME),
+            kind,
+            ownership,
+        );
     }
 
     private resolveInternalExpressions(

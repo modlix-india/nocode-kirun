@@ -29,11 +29,11 @@ class Fill(AbstractArrayFunction):
     async def internal_execute(
         self, context: FunctionExecutionParameters
     ) -> FunctionOutput:
-        source = list(
-            context.get_arguments().get(
-                AbstractArrayFunction.PARAMETER_ARRAY_SOURCE.get_parameter_name()
-            )
+        source = context.get_arguments().get(
+            AbstractArrayFunction.PARAMETER_ARRAY_SOURCE.get_parameter_name()
         )
+        if not context.is_in_place():
+            source = list(source)
         srcfrom = context.get_arguments().get(
             AbstractArrayFunction.PARAMETER_INT_SOURCE_FROM.get_parameter_name()
         )

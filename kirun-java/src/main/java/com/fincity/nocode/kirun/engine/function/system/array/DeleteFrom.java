@@ -15,7 +15,7 @@ import reactor.core.publisher.Mono;
 public class DeleteFrom extends AbstractArrayFunction {
 
 	public DeleteFrom() {
-		super("DeleteFrom", List.of(PARAMETER_ARRAY_SOURCE, PARAMETER_INT_SOURCE_FROM, PARAMETER_INT_LENGTH),
+		super("DeleteFrom", List.of(PARAMETER_ARRAY_SOURCE, PARAMETER_INT_SOURCE_FROM, PARAMETER_INT_LENGTH, PARAMETER_BOOLEAN_IN_PLACE),
 				EVENT_RESULT_ARRAY);
 	}
 
@@ -50,7 +50,7 @@ public class DeleteFrom extends AbstractArrayFunction {
 
 		if (start + len > source.size())
 			throw new KIRuntimeException("Requested length to be deleted is more than the size of array ");
-		source = duplicateArray(source);
+		source = arrayToChange(context, source);
 		while (len > 0) {
 			source.remove(start);
 			len--;

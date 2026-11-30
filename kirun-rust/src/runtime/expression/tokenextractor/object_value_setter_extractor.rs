@@ -184,48 +184,155 @@ impl ObjectValueSetterExtractor {
     /// JS `setValue(token, value, overwrite = true, deleteOnNull = false)`.
     pub fn set_value(&mut self, token: &str, value: Value, overwrite: bool, delete_on_null: bool) -> Result<()> {
         self.store = duplicate(&self.store);
-        self.modify_store(token, value, overwrite, delete_on_null)
+        modify_store(&mut self.store, token, value, overwrite, delete_on_null)
     }
 
-    fn modify_store(&mut self, string_token: &str, value: Value, overwrite: bool, delete_on_null: bool) -> Result<()> {
-        let parts = split_path(string_token);
+    /// `set_value` on `store` itself, with no copy: what `System.Object.ObjectPutValue` does with
+    /// `inPlace = true`. All or nothing: the walk is checked first, so a path that fails leaves
+    /// `store` exactly as it was (the copying `set_value` gets that from working on a copy).
+    pub fn set_value_in_place(
+        store: &mut Value,
+        token: &str,
+        value: Value,
+        overwrite: bool,
+        delete_on_null: bool,
+    ) -> Result<()> {
+        check_store(store, token)?;
+        modify_store(store, token, value, overwrite, delete_on_null)
+    }
+}
 
-        if parts.len() < 2 {
-            return Err(runtime_err("Invalid path: $", string_token));
+/// A node `check_store` walks: one that exists, or one `modify_store` would create.
+enum Probe<'a> {
+    Real(&'a Value),
+    New(Operation),
+}
+
+impl Probe<'_> {
+    fn is_array(&self) -> bool {
+        match self {
+            Probe::Real(v) => v.is_array(),
+            Probe::New(op) => *op == Operation::ARRAY_OPERATOR,
         }
+    }
 
-        let mut el: &mut Value = &mut self.store;
-
-        for i in 1..parts.len() - 1 {
-            let segments = parse_bracket_segments(&parts[i]);
-            for j in 0..segments.len() {
-                let next_op = if j == segments.len() - 1 {
-                    get_op_for_segment(if i == parts.len() - 2 { &parts[parts.len() - 1] } else { &parts[i + 1] })
-                } else if is_array_index(&segments[j + 1]) {
-                    Operation::ARRAY_OPERATOR
-                } else {
-                    Operation::OBJECT_OPERATOR
-                };
-                el = step(el, &segments[j], next_op)?;
-            }
+    fn is_object(&self) -> bool {
+        match self {
+            Probe::Real(v) => v.is_object(),
+            Probe::New(op) => *op == Operation::OBJECT_OPERATOR,
         }
+    }
 
-        let final_segments = parse_bracket_segments(&parts[parts.len() - 1]);
-        for j in 0..final_segments.len() - 1 {
-            let next_op = if is_array_index(&final_segments[j + 1]) {
+    /// The value `modify_store` would name in its error message.
+    fn shown(&self) -> String {
+        match self {
+            Probe::Real(v) => js::to_js_string(v),
+            Probe::New(op) => js::to_js_string(&empty_for(*op)),
+        }
+    }
+}
+
+/// The error `put_data_in_*` / `get_data_from_*` would raise at `segment`, if any.
+fn check_segment(el: &Probe, segment: &str) -> Result<()> {
+    if is_array_index(segment) && el.is_array() {
+        array_index(segment)?;
+    } else if !el.is_object() {
+        return Err(runtime_err("Expected an object but found $", &el.shown()));
+    }
+    Ok(())
+}
+
+/// `step` without changing anything: the child `modify_store` would walk into.
+fn probe_step<'a>(el: Probe<'a>, segment: &str, next_op: Operation) -> Result<Probe<'a>> {
+    check_segment(&el, segment)?;
+    let Probe::Real(v) = el else { return Ok(Probe::New(next_op)) };
+    let child = if is_array_index(segment) && v.is_array() {
+        v.as_array().and_then(|a| a.get(array_index(segment).ok()?))
+    } else {
+        v.as_object().and_then(|o| o.get(&strip_quotes(segment)))
+    };
+    Ok(match child {
+        Some(c) if !c.is_null() => Probe::Real(c),
+        _ => Probe::New(next_op),
+    })
+}
+
+/// Walks `string_token` over `store` as `modify_store` would, without changing anything, and
+/// returns the error `modify_store` would raise part way through, if any.
+fn check_store(store: &Value, string_token: &str) -> Result<()> {
+    let parts = split_path(string_token);
+
+    if parts.len() < 2 {
+        return Err(runtime_err("Invalid path: $", string_token));
+    }
+
+    let mut el = Probe::Real(store);
+
+    for i in 1..parts.len() - 1 {
+        let segments = parse_bracket_segments(&parts[i]);
+        for j in 0..segments.len() {
+            let next_op = if j == segments.len() - 1 {
+                get_op_for_segment(if i == parts.len() - 2 { &parts[parts.len() - 1] } else { &parts[i + 1] })
+            } else if is_array_index(&segments[j + 1]) {
                 Operation::ARRAY_OPERATOR
             } else {
                 Operation::OBJECT_OPERATOR
             };
-            el = step(el, &final_segments[j], next_op)?;
+            el = probe_step(el, &segments[j], next_op)?;
         }
+    }
 
-        let last_segment = &final_segments[final_segments.len() - 1];
-        if is_array_index(last_segment) && el.is_array() {
-            put_data_in_array(el, last_segment, value, overwrite, delete_on_null)
+    let final_segments = parse_bracket_segments(&parts[parts.len() - 1]);
+    for j in 0..final_segments.len() - 1 {
+        let next_op = if is_array_index(&final_segments[j + 1]) {
+            Operation::ARRAY_OPERATOR
         } else {
-            put_data_in_object(el, &strip_quotes(last_segment), value, overwrite, delete_on_null)
+            Operation::OBJECT_OPERATOR
+        };
+        el = probe_step(el, &final_segments[j], next_op)?;
+    }
+
+    check_segment(&el, &final_segments[final_segments.len() - 1])
+}
+
+fn modify_store(store: &mut Value, string_token: &str, value: Value, overwrite: bool, delete_on_null: bool) -> Result<()> {
+    let parts = split_path(string_token);
+
+    if parts.len() < 2 {
+        return Err(runtime_err("Invalid path: $", string_token));
+    }
+
+    let mut el: &mut Value = store;
+
+    for i in 1..parts.len() - 1 {
+        let segments = parse_bracket_segments(&parts[i]);
+        for j in 0..segments.len() {
+            let next_op = if j == segments.len() - 1 {
+                get_op_for_segment(if i == parts.len() - 2 { &parts[parts.len() - 1] } else { &parts[i + 1] })
+            } else if is_array_index(&segments[j + 1]) {
+                Operation::ARRAY_OPERATOR
+            } else {
+                Operation::OBJECT_OPERATOR
+            };
+            el = step(el, &segments[j], next_op)?;
         }
+    }
+
+    let final_segments = parse_bracket_segments(&parts[parts.len() - 1]);
+    for j in 0..final_segments.len() - 1 {
+        let next_op = if is_array_index(&final_segments[j + 1]) {
+            Operation::ARRAY_OPERATOR
+        } else {
+            Operation::OBJECT_OPERATOR
+        };
+        el = step(el, &final_segments[j], next_op)?;
+    }
+
+    let last_segment = &final_segments[final_segments.len() - 1];
+    if is_array_index(last_segment) && el.is_array() {
+        put_data_in_array(el, last_segment, value, overwrite, delete_on_null)
+    } else {
+        put_data_in_object(el, &strip_quotes(last_segment), value, overwrite, delete_on_null)
     }
 }
 

@@ -28,11 +28,11 @@ class Insert(AbstractArrayFunction):
     async def internal_execute(
         self, context: FunctionExecutionParameters
     ) -> FunctionOutput:
-        source: List[Any] = list(
-            context.get_arguments().get(
-                AbstractArrayFunction.PARAMETER_ARRAY_SOURCE.get_parameter_name()
-            )
+        source: List[Any] = context.get_arguments().get(
+            AbstractArrayFunction.PARAMETER_ARRAY_SOURCE.get_parameter_name()
         )
+        if not context.is_in_place():
+            source = list(source)
         offset: int = context.get_arguments().get(
             AbstractArrayFunction.PARAMETER_INT_OFFSET.get_parameter_name()
         )

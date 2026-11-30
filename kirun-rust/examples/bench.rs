@@ -95,6 +95,30 @@ async fn main() {
         .await;
     }
 
+    // A loop that appends to a context array: copy + `Context.Set` back (the usual pattern) and
+    // `inPlace = true`, at growing sizes. Copying grows quadratically, in place linearly.
+    if wants("append") {
+        let c = &cfg["append"];
+        for (variant, def_file) in [("copy", "append_copy.json"), ("inplace", "append_inplace.json")] {
+            let fd = FunctionDefinition::from_value(&read_json(&bench_dir().join("defs").join(def_file))).unwrap();
+            for n in c["n"].as_array().unwrap() {
+                let args = Map::from([("n".to_string(), n.clone())]);
+                let workload = format!("append-{variant}-{n}");
+                measure(&workload, c["warmup"].as_u64().unwrap() as usize, c["runs"].as_u64().unwrap() as usize, || {
+                    let (fd, args, f_repo, s_repo) = (fd.clone(), args.clone(), f_repo.clone(), s_repo.clone());
+                    let n = n.clone();
+                    async move {
+                        let runtime = KIRuntime::new(fd, false).unwrap();
+                        let mut fep = FunctionExecutionParameters::new(f_repo, s_repo).set_arguments(args);
+                        let mut out = runtime.execute(&mut fep).await.unwrap();
+                        assert_eq!(out.next().unwrap().get_result().get("count"), Some(&n));
+                    }
+                })
+                .await;
+            }
+        }
+    }
+
     if wants("expression") {
         let c = &cfg["expression"];
         let expression = c["expression"].as_str().unwrap().to_string();

@@ -2,6 +2,7 @@ import { KIRuntimeException } from '../../../exception/KIRuntimeException';
 import { isNullValue } from '../../../util/NullCheck';
 import { duplicate } from '../../../util/duplicate';
 import { StringFormatter } from '../../../util/string/StringFormatter';
+import { InPlaceOwnership } from '../../InPlace';
 import { Operation } from '../Operation';
 import { TokenValueExtractor } from './TokenValueExtractor';
 
@@ -36,33 +37,78 @@ export class ObjectValueSetterExtractor extends TokenValueExtractor {
         this.modifyStore(token, value, overwrite, deleteOnNull);
     }
 
+    /**
+     * The `inPlace` variant of {@link setValue}, used by ObjectPutValue. The store is the object
+     * to change and is not duplicated. Every existing container along the key that the run does
+     * not own is shallow-copied, written into its parent and recorded as owned before the final
+     * write, so an object shared with the outside is never changed. The whole key is checked
+     * before anything changes: a failing call leaves the store untouched and throws the same
+     * message setValue would.
+     */
+    public setValueInPlace(
+        token: string,
+        value: any,
+        overwrite: boolean,
+        deleteOnNull: boolean,
+        ownership: InPlaceOwnership,
+    ) {
+        const { walk, last } = this.pathSteps(token);
+
+        let el = this.store;
+        for (const step of walk) el = this.peekInto(el, step.segment, step.nextOp);
+        this.checkFinal(el, last);
+
+        el = this.store;
+        for (const step of walk) el = this.stepInto(el, step.segment, step.nextOp, ownership);
+        this.putFinal(el, last, value, overwrite, deleteOnNull);
+    }
+
     private modifyStore(
         stringToken: string,
         value: any,
         overwrite: boolean,
         deleteOnNull: boolean,
     ) {
+        const { walk, last } = this.pathSteps(stringToken);
+
+        // Start from index 1 (skip the prefix like 'Store')
+        let el = this.store;
+
+        // Navigate to the parent of the final element
+        for (const step of walk) el = this.stepInto(el, step.segment, step.nextOp);
+
+        // Set the final value
+        this.putFinal(el, last, value, overwrite, deleteOnNull);
+    }
+
+    /**
+     * Splits a key into the segments to walk through (each with the kind of container to create
+     * when it is missing) and the last segment, which is the one written.
+     */
+    private pathSteps(stringToken: string): {
+        walk: { segment: string; nextOp: Operation }[];
+        last: string;
+    } {
         // Use TokenValueExtractor.splitPath to get path segments instead of Expression parsing
         // This is more reliable as it directly handles the path string
         const parts = TokenValueExtractor.splitPath(stringToken);
-        
+
         if (parts.length < 2) {
             throw new KIRuntimeException(
                 StringFormatter.format('Invalid path: $', stringToken),
             );
         }
-        
+
+        const walk: { segment: string; nextOp: Operation }[] = [];
+
         // Start from index 1 (skip the prefix like 'Store')
-        let el = this.store;
-        
-        // Navigate to the parent of the final element
         for (let i = 1; i < parts.length - 1; i++) {
             const part = parts[i];
             const nextPart = parts[i + 1];
-            
+
             // Parse bracket segments within this part
             const segments = this.parseBracketSegments(part);
-            
+
             for (let j = 0; j < segments.length; j++) {
                 const segment = segments[j];
                 const isLastSegmentOfPart = (j === segments.length - 1);
@@ -81,32 +127,60 @@ export class ObjectValueSetterExtractor extends TokenValueExtractor {
                     nextOp = this.isArrayIndex(segments[j + 1]) ? Operation.ARRAY_OPERATOR : Operation.OBJECT_OPERATOR;
                 }
 
-                if (this.isArrayIndex(segment) && Array.isArray(el)) {
-                    el = this.getDataFromArray(el, segment, nextOp);
-                } else {
-                    el = this.getDataFromObject(el, this.stripQuotes(segment), nextOp);
-                }
+                walk.push({ segment, nextOp });
             }
         }
 
         // Handle the final part (set the value)
         const finalPart = parts[parts.length - 1];
         const finalSegments = this.parseBracketSegments(finalPart);
-        
+
         // Navigate through all but the last segment of the final part
         for (let j = 0; j < finalSegments.length - 1; j++) {
             const segment = finalSegments[j];
             const nextOp = this.isArrayIndex(finalSegments[j + 1]) ? Operation.ARRAY_OPERATOR : Operation.OBJECT_OPERATOR;
-            
-            if (this.isArrayIndex(segment) && Array.isArray(el)) {
-                el = this.getDataFromArray(el, segment, nextOp);
-            } else {
-                el = this.getDataFromObject(el, this.stripQuotes(segment), nextOp);
-            }
+            walk.push({ segment, nextOp });
         }
 
-        // Set the final value
-        const lastSegment = finalSegments[finalSegments.length - 1];
+        return { walk, last: finalSegments[finalSegments.length - 1] };
+    }
+
+    private stepInto(el: any, segment: string, nextOp: Operation, ownership?: InPlaceOwnership): any {
+        if (this.isArrayIndex(segment) && Array.isArray(el)) {
+            return this.getDataFromArray(el, segment, nextOp, ownership);
+        }
+        return this.getDataFromObject(el, this.stripQuotes(segment), nextOp, ownership);
+    }
+
+    /** {@link stepInto} without changing anything: same checks, a missing container is new. */
+    private peekInto(el: any, segment: string, nextOp: Operation): any {
+        let je: any;
+        if (this.isArrayIndex(segment) && Array.isArray(el)) {
+            je = el[this.checkArrayIndex(el, segment)];
+        } else {
+            this.checkObject(el);
+            je = el[this.stripQuotes(segment)];
+        }
+        if (isNullValue(je)) return nextOp == Operation.OBJECT_OPERATOR ? {} : [];
+        return je;
+    }
+
+    /** The checks {@link putFinal} makes before it writes. */
+    private checkFinal(el: any, lastSegment: string): void {
+        if (this.isArrayIndex(lastSegment) && Array.isArray(el)) {
+            this.checkArrayIndex(el, lastSegment);
+        } else {
+            this.checkObject(el);
+        }
+    }
+
+    private putFinal(
+        el: any,
+        lastSegment: string,
+        value: any,
+        overwrite: boolean,
+        deleteOnNull: boolean,
+    ): void {
         if (this.isArrayIndex(lastSegment) && Array.isArray(el)) {
             this.putDataInArray(el, lastSegment, value, overwrite, deleteOnNull);
         } else {
@@ -194,7 +268,7 @@ export class ObjectValueSetterExtractor extends TokenValueExtractor {
         return Operation.OBJECT_OPERATOR;
     }
 
-    private getDataFromArray(el: any, mem: string, nextOp: Operation): any {
+    private checkArrayIndex(el: any, mem: string): number {
         if (!Array.isArray(el))
             throw new KIRuntimeException(
                 StringFormatter.format('Expected an array but found $', el),
@@ -209,29 +283,58 @@ export class ObjectValueSetterExtractor extends TokenValueExtractor {
             throw new KIRuntimeException(
                 StringFormatter.format('Array index is out of bound - $', mem),
             );
-
-        let je = el[index];
-
-        if (isNullValue(je)) {
-            je = nextOp == Operation.OBJECT_OPERATOR ? {} : [];
-            el[index] = je;
-        }
-        return je;
+        return index;
     }
 
-    private getDataFromObject(el: any, mem: string, nextOp: Operation): any {
+    private checkObject(el: any): void {
         if (Array.isArray(el) || typeof el !== 'object')
             throw new KIRuntimeException(
                 StringFormatter.format('Expected an object but found $', el),
             );
+    }
 
+    /**
+     * Returns the container to walk into. Without ownership this is the existing child (or a new
+     * one when missing). With ownership (in place) an existing child the run does not own is
+     * replaced by an owned shallow copy first, and a new child is recorded as owned.
+     */
+    private ownedChild(
+        el: any,
+        mem: string | number,
+        nextOp: Operation,
+        ownership?: InPlaceOwnership,
+    ): any {
         let je = el[mem];
 
         if (isNullValue(je)) {
             je = nextOp == Operation.OBJECT_OPERATOR ? {} : [];
             el[mem] = je;
+            ownership?.own(je);
+        } else if (ownership && !ownership.isOwned(je)) {
+            const copy = ownership.ownedCopyOf(je);
+            if (copy !== je) el[mem] = je = copy;
         }
         return je;
+    }
+
+    private getDataFromArray(
+        el: any,
+        mem: string,
+        nextOp: Operation,
+        ownership?: InPlaceOwnership,
+    ): any {
+        const index = this.checkArrayIndex(el, mem);
+        return this.ownedChild(el, index, nextOp, ownership);
+    }
+
+    private getDataFromObject(
+        el: any,
+        mem: string,
+        nextOp: Operation,
+        ownership?: InPlaceOwnership,
+    ): any {
+        this.checkObject(el);
+        return this.ownedChild(el, mem, nextOp, ownership);
     }
 
     private putDataInArray(
@@ -241,20 +344,7 @@ export class ObjectValueSetterExtractor extends TokenValueExtractor {
         overwrite: boolean,
         deleteOnNull: boolean,
     ): void {
-        if (!Array.isArray(el))
-            throw new KIRuntimeException(
-                StringFormatter.format('Expected an array but found $', el),
-            );
-
-        const index = parseInt(mem);
-        if (isNaN(index))
-            throw new KIRuntimeException(
-                StringFormatter.format('Expected an array index but found $', mem),
-            );
-        if (index < 0)
-            throw new KIRuntimeException(
-                StringFormatter.format('Array index is out of bound - $', mem),
-            );
+        const index = this.checkArrayIndex(el, mem);
 
         if (overwrite || isNullValue(el[index])) {
             if (deleteOnNull && isNullValue(value)) el.splice(index, 1);
@@ -269,10 +359,7 @@ export class ObjectValueSetterExtractor extends TokenValueExtractor {
         overwrite: boolean,
         deleteOnNull: boolean,
     ): void {
-        if (Array.isArray(el) || typeof el !== 'object')
-            throw new KIRuntimeException(
-                StringFormatter.format('Expected an object but found $', el),
-            );
+        this.checkObject(el);
 
         if (overwrite || isNullValue(el[mem])) {
             if (deleteOnNull && isNullValue(value)) delete el[mem];
