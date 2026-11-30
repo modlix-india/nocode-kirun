@@ -32,6 +32,9 @@ class ObjectDeleteKey(AbstractFunction):
                 dict([
                     Parameter.of_entry(SOURCE, Schema.of_any(SOURCE)),
                     Parameter.of_entry(KEY, Schema.of_string(KEY)),
+                    # kirun-rust 2.3.0 / kirun-js 3.18.0; declared, not implemented here (see
+                    # AbstractArrayFunction.PARAMETER_BOOLEAN_IN_PLACE).
+                    Parameter.of_entry('inPlace', Schema.of_boolean('inPlace').set_default_value(False)),
                 ])
             )
             .set_events(

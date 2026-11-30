@@ -187,6 +187,26 @@ All of these are deliberate. Each is also commented in the code.
   so other definitions read and write unchanged; kirun-js, kirun-java and kirun-py ignore it
   when they run a definition (their runs end on the failure).
 
+**Runtime: `inPlace`, an opt-in parameter (2.3.0, kirun-rust and kirun-js)**
+* The functions that change an array or object take `inPlace` (boolean, default `false`):
+  `System.Array` AddFirst, InsertLast, Insert, Delete, DeleteFirst, DeleteLast, DeleteFrom,
+  Concatenate (appends `secondSource`), Sort, Reverse, Fill, Rotate, Shuffle, RemoveDuplicates,
+  and `System.Object` ObjectPutValue, ObjectDeleteKey.
+* With `inPlace = true` and `source` one expression naming a plain `Context.` path (names and
+  literal indexes only: no `??`, no computed index) to a value of the right type, the step
+  changes that value where it lives: `source` is not copied into the arguments or validated
+  element by element, and the change runs under one context write lock. The other arguments are
+  validated as usual. A step that fails leaves the value as it was.
+* `Steps.<step>.output.result` (`.value` for the object functions) reads that same context value,
+  not a copy. It is the live value: a later change to the path shows through.
+* Anything else (no flag, another source, a missing path, a value of another type) runs the step
+  exactly as before. A `Context.Set` that writes the result back to the same path still works; it
+  is the copy the flag avoids, so leave it out.
+* In a loop that grows an array this turns quadratic time into linear: 4,000 appends take 22 s
+  with copy + `Context.Set` and 14 ms in place (`cargo run --release --example bench -- append`).
+* Like an unknown parameter anywhere, `inPlace` fails a run on kirun-rust before 2.3.0, so a
+  definition may use it only where the engine has it.
+
 **Kept from JS on purpose**
 * `exclusiveMaximum` passes a value equal to the limit.
 

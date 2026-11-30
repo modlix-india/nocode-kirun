@@ -212,7 +212,8 @@ impl AbstractFunction for SetFunction {
     }
 
     async fn internal_execute(&self, context: &mut FunctionExecutionParameters) -> Result<FunctionOutput> {
-        let args = context.get_arguments().cloned().unwrap_or_default();
+        // The step's own arguments: moved out, so `value` is not copied again on its way in.
+        let mut args = context.take_arguments();
         let key = match args.get(NAME) {
             Some(Value::String(s)) => Some(s.clone()),
             Some(Value::Null) | None => None,
@@ -224,7 +225,7 @@ impl AbstractFunction for SetFunction {
         }
         let key = key.unwrap_or_default();
 
-        let value = args.get(VALUE).cloned().unwrap_or(Value::Null);
+        let value = args.shift_remove(VALUE).unwrap_or(Value::Null);
 
         let parts = split_path(&key);
 

@@ -22,6 +22,21 @@ pub type StepsMap = Map<Map<Map<Value>>>;
 pub type EventsMap = Map<Vec<Map<Value>>>;
 pub type ContextMap = Map<ContextElement>;
 
+/// A step result that is not a copy but the context value a step changed in place
+/// (`inPlace = true`): `Steps.<step>.<event>.<param>` reads `path` in `context`. The Steps map
+/// holds `null` for that parameter; the Steps extractor follows the alias.
+#[derive(Clone)]
+pub struct StepAlias {
+    pub event: String,
+    pub param: String,
+    /// A plain path such as `Context.k.keys`.
+    pub path: String,
+    pub context: Shared<ContextMap>,
+}
+
+/// Step name → its alias. Shared by every step of one execution, like the Steps map.
+pub type StepAliases = Map<StepAlias>;
+
 #[derive(Clone)]
 pub struct FunctionExecutionParameters {
     context: Option<Shared<ContextMap>>,
@@ -29,6 +44,7 @@ pub struct FunctionExecutionParameters {
     events: Option<Shared<EventsMap>>,
     statement_execution: Option<Arc<StatementExecution>>,
     steps: Option<Shared<StepsMap>>,
+    step_aliases: Option<Shared<StepAliases>>,
     count: usize,
     function_repository: Arc<dyn Repository<dyn Function>>,
     schema_repository: Arc<dyn Repository<Schema>>,
@@ -60,6 +76,7 @@ impl FunctionExecutionParameters {
             events: None,
             statement_execution: None,
             steps: None,
+            step_aliases: None,
             count: 0,
             function_repository,
             schema_repository,
@@ -87,6 +104,7 @@ impl FunctionExecutionParameters {
             events: parent.events.clone(),
             statement_execution: Some(statement_execution),
             steps: None,
+            step_aliases: None,
             count: parent.count,
             function_repository: parent.function_repository.clone(),
             schema_repository: parent.schema_repository.clone(),
@@ -113,9 +131,11 @@ impl FunctionExecutionParameters {
         if let Some(st) = &parent.steps {
             if registered(OutputMapTokenValueExtractor::PREFIX, &parent.steps_extractor) {
                 fep.steps = Some(st.clone());
+                fep.step_aliases = parent.step_aliases.clone();
                 fep.steps_extractor = parent.steps_extractor.clone();
             } else {
-                fep = fep.set_steps_shared(st.clone());
+                let aliases = parent.step_aliases.clone().unwrap_or_else(|| shared(Map::new()));
+                fep = fep.set_steps_with_aliases(st.clone(), aliases);
             }
         }
         fep
@@ -150,6 +170,10 @@ impl FunctionExecutionParameters {
     pub fn set_arguments_in_place(&mut self, args: Map<Value>) {
         self.args = Some(args);
     }
+    /// Moves the arguments out (empty when there were none), for a function that consumes them.
+    pub fn take_arguments(&mut self) -> Map<Value> {
+        self.args.take().unwrap_or_default()
+    }
 
     pub fn get_events(&self) -> Option<&Shared<EventsMap>> {
         self.events.as_ref()
@@ -176,12 +200,66 @@ impl FunctionExecutionParameters {
     pub fn set_steps(self, steps: StepsMap) -> Self {
         self.set_steps_shared(shared(steps))
     }
-    pub fn set_steps_shared(mut self, steps: Shared<StepsMap>) -> Self {
-        let x: Arc<dyn TokenValueExtractor> = Arc::new(OutputMapTokenValueExtractor::new(steps.clone()));
+    pub fn set_steps_shared(self, steps: Shared<StepsMap>) -> Self {
+        self.set_steps_with_aliases(steps, shared(Map::new()))
+    }
+    /// Steps with the alias table that goes with them (see [`StepAlias`]).
+    pub(crate) fn set_steps_with_aliases(mut self, steps: Shared<StepsMap>, aliases: Shared<StepAliases>) -> Self {
+        let x: Arc<dyn TokenValueExtractor> =
+            Arc::new(OutputMapTokenValueExtractor::with_aliases(steps.clone(), aliases.clone()));
         self.value_extractors.insert(x.get_prefix().to_string(), x.clone());
         self.steps_extractor = Some(x);
         self.steps = Some(steps);
+        self.step_aliases = Some(aliases);
         self
+    }
+
+    /// Records a step's result: JS `steps.get(name).set(event, result)`. Drops the step's alias
+    /// for that event, so a step that ran in place before and copies now reads its own result.
+    pub(crate) fn put_step_result(&self, step: &str, event: &str, result: Map<Value>) {
+        if let Some(aliases) = &self.step_aliases {
+            let aliased = aliases.read().get(step).is_some_and(|a| a.event == event);
+            if aliased {
+                aliases.write().shift_remove(step);
+            }
+        }
+        if let Some(steps) = &self.steps {
+            steps.write().entry(step.to_string()).or_default().insert(event.to_string(), result);
+        }
+    }
+
+    /// Records the result of a step that changed `path` in place: `param` reads that context
+    /// value from now on, without a copy.
+    pub(crate) fn put_step_alias(&self, step: &str, event: &str, param: &str, path: &str, context: Shared<ContextMap>) {
+        if let Some(steps) = &self.steps {
+            let mut result = Map::new();
+            result.insert(param.to_string(), Value::Null);
+            steps.write().entry(step.to_string()).or_default().insert(event.to_string(), result);
+        }
+        if let Some(aliases) = &self.step_aliases {
+            aliases.write().insert(
+                step.to_string(),
+                StepAlias { event: event.to_string(), param: param.to_string(), path: path.to_string(), context },
+            );
+        }
+    }
+
+    /// Clears steps' results (a loop pass starting over) and their aliases.
+    pub(crate) fn remove_steps(&self, names: &[String]) {
+        if let Some(steps) = &self.steps {
+            let mut steps = steps.write();
+            for name in names {
+                steps.shift_remove(name);
+            }
+        }
+        if let Some(aliases) = &self.step_aliases {
+            if !aliases.read().is_empty() {
+                let mut aliases = aliases.write();
+                for name in names {
+                    aliases.shift_remove(name);
+                }
+            }
+        }
     }
 
     pub fn get_count(&self) -> usize {

@@ -9,7 +9,7 @@ use crate::runtime::function_execution_parameters::FunctionExecutionParameters;
 use std::cmp::Ordering;
 
 use crate::util::primitive::{js_to_string, js_truthy};
-use crate::{KIRunError, Result, Value};
+use crate::{KIRunError, Map, Result, Value};
 
 /// JS `compareFunction` in Sort.ts.
 fn compare_function(a: &Value, b: &Value, ascending: bool) -> Ordering {
@@ -168,7 +168,7 @@ impl Sort {
         Sort {
             signature: AbstractArrayFunction::signature(
                 "Sort",
-                vec![AbstractArrayFunction::parameter_array_source(), AbstractArrayFunction::parameter_int_find_from(), AbstractArrayFunction::parameter_int_length(), AbstractArrayFunction::parameter_boolean_ascending(), AbstractArrayFunction::parameter_key_path()],
+                vec![AbstractArrayFunction::parameter_array_source(), AbstractArrayFunction::parameter_int_find_from(), AbstractArrayFunction::parameter_int_length(), AbstractArrayFunction::parameter_boolean_ascending(), AbstractArrayFunction::parameter_key_path(), AbstractArrayFunction::parameter_boolean_in_place()],
                 AbstractArrayFunction::event_result_array(),
             ),
         }
@@ -189,50 +189,56 @@ impl AbstractFunction for Sort {
 
     async fn internal_execute(&self, context: &mut FunctionExecutionParameters) -> Result<FunctionOutput> {
         let mut source = arg_array(context, "source")?;
-        let start = arg_i64(context, "findFrom");
-        let mut len = arg_i64(context, "length");
-        let ascending = js_truthy(&arg(context, "ascending"));
-        let key_path = match arg(context, "keyPath") {
-            Value::Null => String::new(),
-            v => js_to_string(&v),
-        };
-
-        if source.is_empty() {
-            return Ok(output_of(AbstractArrayFunction::EVENT_RESULT_NAME, Value::Array(source)));
-        }
-
-        let size = source.len() as i64;
-        if len == -1 {
-            len = size - start;
-        }
-
-        if start < 0 || start >= size || start + len > size {
-            return Err(KIRunError::runtime(
-                "Given start point is more than the size of the array or not available at that point",
-            ));
-        }
-
-        // JS slices one element past the range (`slice(start, start + len + 1)`) and splices the
-        // sorted slice back over `len` elements; ported as is.
-        let slice_end = (start + len + 1).min(size).max(start) as usize;
-        let mut sliced: Vec<Value> = source[start as usize..slice_end].to_vec();
-
-        // JS `typeof x === "object"` is true for objects, arrays and null.
-        let is_js_object = |v: &Value| v.is_object() || v.is_array() || v.is_null();
-        let cmp = |a: &Value, b: &Value| -> Ordering {
-            if is_js_object(a) && is_js_object(b) && !key_path.is_empty() {
-                let store = serde_json::json!({ "a": a, "b": b });
-                let a_val = get_path_value(&store, &format!("a.{}", key_path));
-                let b_val = get_path_value(&store, &format!("b.{}", key_path));
-                return compare_function(&a_val, &b_val, ascending);
-            }
-            compare_function(a, b, ascending)
-        };
-        js_sort(&mut sliced, &cmp);
-
-        let del_end = (start + len.max(0)) as usize;
-        source.splice(start as usize..del_end, sliced);
-
+        apply(&mut source, args_of(context))?;
         Ok(output_of(AbstractArrayFunction::EVENT_RESULT_NAME, Value::Array(source)))
     }
+
+    array_in_place!();
+}
+
+fn apply(source: &mut Vec<Value>, args: &Map<Value>) -> Result<()> {
+    let start = get_i64(args, "findFrom");
+    let mut len = get_i64(args, "length");
+    let ascending = js_truthy(&get(args, "ascending"));
+    let key_path = match get(args, "keyPath") {
+        Value::Null => String::new(),
+        v => js_to_string(&v),
+    };
+
+    if source.is_empty() {
+        return Ok(());
+    }
+
+    let size = source.len() as i64;
+    if len == -1 {
+        len = size - start;
+    }
+
+    if start < 0 || start >= size || start + len > size {
+        return Err(KIRunError::runtime(
+            "Given start point is more than the size of the array or not available at that point",
+        ));
+    }
+
+    // JS slices one element past the range (`slice(start, start + len + 1)`) and splices the
+    // sorted slice back over `len` elements; ported as is.
+    let slice_end = (start + len + 1).min(size).max(start) as usize;
+    let mut sliced: Vec<Value> = source[start as usize..slice_end].to_vec();
+
+    // JS `typeof x === "object"` is true for objects, arrays and null.
+    let is_js_object = |v: &Value| v.is_object() || v.is_array() || v.is_null();
+    let cmp = |a: &Value, b: &Value| -> Ordering {
+        if is_js_object(a) && is_js_object(b) && !key_path.is_empty() {
+            let store = serde_json::json!({ "a": a, "b": b });
+            let a_val = get_path_value(&store, &format!("a.{}", key_path));
+            let b_val = get_path_value(&store, &format!("b.{}", key_path));
+            return compare_function(&a_val, &b_val, ascending);
+        }
+        compare_function(a, b, ascending)
+    };
+    js_sort(&mut sliced, &cmp);
+
+    let del_end = (start + len.max(0)) as usize;
+    source.splice(start as usize..del_end, sliced);
+    Ok(())
 }

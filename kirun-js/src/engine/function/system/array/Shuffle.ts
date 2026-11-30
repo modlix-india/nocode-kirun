@@ -5,7 +5,7 @@ import { AbstractArrayFunction } from './AbstractArrayFunction';
 
 export class Shuffle extends AbstractArrayFunction {
     public constructor() {
-        super('Shuffle', [Shuffle.PARAMETER_ARRAY_SOURCE], Shuffle.EVENT_RESULT_ARRAY);
+        super('Shuffle', [Shuffle.PARAMETER_ARRAY_SOURCE, Shuffle.PARAMETER_BOOLEAN_IN_PLACE], Shuffle.EVENT_RESULT_ARRAY);
     }
 
     protected async internalExecute(context: FunctionExecutionParameters): Promise<FunctionOutput> {
@@ -18,7 +18,7 @@ export class Shuffle extends AbstractArrayFunction {
                 EventResult.outputOf(new Map([[AbstractArrayFunction.EVENT_RESULT_NAME, source]])),
             ]);
 
-        source = [...source];
+        if (!context.isInPlace()) source = [...source];
         let x: number = 0;
         let size: number = source.length;
 

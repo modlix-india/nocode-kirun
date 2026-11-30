@@ -17,6 +17,7 @@ export class Fill extends AbstractArrayFunction {
                 Fill.PARAMETER_INT_SOURCE_FROM,
                 Fill.PARAMETER_INT_LENGTH,
                 Fill.PARAMETER_ANY,
+                Fill.PARAMETER_BOOLEAN_IN_PLACE,
             ],
             Fill.EVENT_RESULT_ARRAY,
         );
@@ -39,7 +40,7 @@ export class Fill extends AbstractArrayFunction {
 
         let add = srcfrom + length - source.length;
 
-        source = [...source];
+        if (!context.isInPlace()) source = [...source];
         if (add > 0) {
             for (let i = 0; i < add; i++) source.push(null);
         }

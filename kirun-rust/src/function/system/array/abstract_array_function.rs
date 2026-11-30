@@ -135,6 +135,11 @@ impl AbstractArrayFunction {
             false,
         )
     }
+    /// `inPlace`: change `source` where it lives instead of returning a changed copy
+    /// (see [`crate::function::InPlaceSpec`]).
+    pub fn parameter_boolean_in_place() -> Parameter {
+        crate::function::parameter_in_place()
+    }
     pub fn parameter_boolean_deep_copy() -> Parameter {
         Parameter::of("deepCopy", Schema::of_boolean("deepCopy").set_default_value(Value::Bool(true)), false)
     }
@@ -174,7 +179,60 @@ impl Default for AbstractArrayFunction {
     }
 }
 
+// ---- in place -------------------------------------------------------------------------------
+
+/// Gives an array function `inPlace` support. The function's module must define
+/// `fn apply(source: &mut Vec<Value>, args: &Map<Value>) -> Result<()>`: the change the
+/// function makes, checking everything that can fail before it changes anything. Its
+/// `internal_execute` runs the same `apply` on a copy, so both paths share one implementation.
+macro_rules! array_in_place {
+    () => {
+        fn in_place(&self) -> Option<crate::function::InPlaceSpec> {
+            Some(crate::function::InPlaceSpec {
+                kind: crate::function::InPlaceKind::Array,
+                result_name: AbstractArrayFunction::EVENT_RESULT_NAME,
+            })
+        }
+
+        fn execute_in_place(&self, target: &mut crate::Value, args: &crate::Map<crate::Value>) -> crate::Result<()> {
+            match target {
+                crate::Value::Array(source) => apply(source, args),
+                _ => Err(crate::KIRunError::runtime("The source to change in place is not an array")),
+            }
+        }
+    };
+}
+pub(crate) use array_in_place;
+
 // ---- shared helpers (not part of the JS API) --------------------------------------------
+
+static NO_ARGUMENTS: std::sync::LazyLock<Map<Value>> = std::sync::LazyLock::new(Map::new);
+
+/// The step's arguments (empty when there are none).
+pub(crate) fn args_of(context: &FunctionExecutionParameters) -> &Map<Value> {
+    context.get_arguments().unwrap_or(&NO_ARGUMENTS)
+}
+
+/// `args.get(name)`, `Value::Null` when absent.
+pub(crate) fn get(args: &Map<Value>, name: &str) -> Value {
+    args.get(name).cloned().unwrap_or(Value::Null)
+}
+
+/// A numeric argument as `i64` (validated integers; a missing value reads as 0).
+pub(crate) fn get_i64(args: &Map<Value>, name: &str) -> i64 {
+    args.get(name).and_then(Value::as_f64).map(|f| f as i64).unwrap_or(0)
+}
+
+/// An array argument. JS would throw a `TypeError` reading `.length` of a non-array.
+pub(crate) fn get_array(args: &Map<Value>, name: &str) -> Result<Vec<Value>> {
+    match get(args, name) {
+        Value::Array(a) => Ok(a),
+        other => Err(KIRunError::runtime(format!(
+            "Cannot read properties of {} (reading 'length')",
+            js_to_string(&other)
+        ))),
+    }
+}
 
 /// `context.getArguments().get(name)`, `Value::Null` when absent.
 pub(crate) fn arg(context: &FunctionExecutionParameters, name: &str) -> Value {

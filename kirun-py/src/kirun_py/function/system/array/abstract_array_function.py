@@ -150,6 +150,20 @@ class AbstractArrayFunction(AbstractFunction):
         Schema.of_boolean('deepCopy').set_default_value(True),
     )
 
+    # `inPlace` (kirun-rust 2.3.0 / kirun-js 3.18.0): change `source` where it lives. kirun-py declares it
+    # so definitions that name it validate and run, but does not implement it: here the step still
+    # returns a changed copy and the source is left as it was.
+    PARAMETER_BOOLEAN_IN_PLACE: Parameter = Parameter.of(
+        'inPlace',
+        Schema.of_boolean('inPlace').set_default_value(False),
+    )
+
+    # The array functions that take `inPlace`.
+    IN_PLACE_FUNCTIONS = frozenset({
+        'AddFirst', 'InsertLast', 'Insert', 'Delete', 'DeleteFirst', 'DeleteLast', 'DeleteFrom', 'Concatenate',
+        'Sort', 'Reverse', 'Fill', 'Rotate', 'Shuffle', 'RemoveDuplicates',
+    })
+
     PARAMETER_ANY: Parameter = Parameter.of(
         'element',
         Schema.of_any('element'),
@@ -180,6 +194,9 @@ class AbstractArrayFunction(AbstractFunction):
         param_map: Dict[str, Parameter] = {}
         for param in parameters:
             param_map[param.get_parameter_name()] = param
+        if function_name in AbstractArrayFunction.IN_PLACE_FUNCTIONS:
+            p = AbstractArrayFunction.PARAMETER_BOOLEAN_IN_PLACE
+            param_map[p.get_parameter_name()] = p
 
         self._signature = (
             FunctionSignature(function_name)

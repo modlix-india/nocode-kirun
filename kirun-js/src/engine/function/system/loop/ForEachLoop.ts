@@ -39,6 +39,10 @@ export class ForEachLoop extends AbstractFunction {
     protected async internalExecute(context: FunctionExecutionParameters): Promise<FunctionOutput> {
         let source: any[] = context.getArguments()?.get(SOURCE);
 
+        // Walk a snapshot: a step inside the loop may change this very array in place
+        // (`inPlace`), and the loop must still end after the items it started with.
+        if (Array.isArray(source)) source = [...source];
+
         let current = 0;
 
         let statementName = context.getStatementExecution()?.getStatement()?.getStatementName();

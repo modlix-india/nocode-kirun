@@ -7,6 +7,7 @@ import { FunctionSignature } from '../model/FunctionSignature';
 import { Parameter } from '../model/Parameter';
 import { Repository } from '../Repository';
 import { FunctionExecutionParameters } from '../runtime/FunctionExecutionParameters';
+import { InPlace, InPlaceKind } from '../runtime/InPlace';
 import { StatementExecution } from '../runtime/StatementExecution';
 import { ErrorMessageFormatter } from '../util/ErrorMessageFormatter';
 import { isNullValue } from '../util/NullCheck';
@@ -18,11 +19,13 @@ export abstract class AbstractFunction implements Function {
         args: Map<string, any>,
         schemaRepository: Repository<Schema>,
         statementExecution: StatementExecution | undefined,
+        skipParameter?: string,
     ): Promise<Map<string, any>> {
         const retmap = new Map<string, any>();
 
         for (let e of Array.from(this.getSignature().getParameters().entries())) {
             let param: Parameter = e[1];
+            if (e[0] === skipParameter) continue;
             try {
                 let tup = await this.validateArgument(args, schemaRepository, e, param);
                 retmap.set(tup.getT1(), tup.getT2());
@@ -105,12 +108,25 @@ export abstract class AbstractFunction implements Function {
         return new Tuple2(key, array);
     }
 
+    /**
+     * Functions that support the `inPlace` flag return the kind of value their `source` must be
+     * for the flag to apply. Everything else returns undefined and never runs in place.
+     */
+    public getInPlaceKind(): InPlaceKind | undefined {
+        return undefined;
+    }
+
     public async execute(context: FunctionExecutionParameters): Promise<FunctionOutput> {
+        // In place, `source` is the object to change: the runtime already checked its type, so
+        // its elements are not validated one by one and it is passed on as the same reference.
+        const inPlaceTarget = context.getInPlaceTarget();
         const args: Map<string, any> = await this.validateArguments(
             context.getArguments() ?? new Map(),
             context.getSchemaRepository(),
             context.getStatementExecution(),
+            inPlaceTarget ? InPlace.SOURCE_PARAMETER_NAME : undefined,
         );
+        if (inPlaceTarget) args.set(InPlace.SOURCE_PARAMETER_NAME, inPlaceTarget.getValue());
         context.setArguments(args);
         try {
             return await this.internalExecute(context);

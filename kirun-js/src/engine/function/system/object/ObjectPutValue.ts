@@ -9,12 +9,14 @@ import { Parameter } from '../../../model/Parameter';
 import { Namespaces } from '../../../namespaces/Namespaces';
 import { AbstractFunction } from '../../AbstractFunction';
 import { ObjectValueSetterExtractor } from '../../../runtime/expression/tokenextractor/ObjectValueSetterExtractor';
+import { InPlace, InPlaceKind } from '../../../runtime/InPlace';
 
 const VALUE = 'value';
 const SOURCE = 'source';
 const KEY = 'key';
 const OVERWRITE = 'overwrite';
 const DELETE_KEY_ON_NULL = 'deleteKeyOnNull';
+const IN_PLACE = InPlace.PARAMETER_NAME;
 
 export class ObjectPutValue extends AbstractFunction {
     private signature: FunctionSignature;
@@ -33,6 +35,7 @@ export class ObjectPutValue extends AbstractFunction {
                         DELETE_KEY_ON_NULL,
                         Schema.ofBoolean(DELETE_KEY_ON_NULL).setDefaultValue(false),
                     ),
+                    Parameter.ofEntry(IN_PLACE, Schema.ofBoolean(IN_PLACE).setDefaultValue(false)),
                 ]),
             )
             .setEvents(
@@ -44,6 +47,10 @@ export class ObjectPutValue extends AbstractFunction {
         return this.signature;
     }
 
+    public getInPlaceKind(): InPlaceKind | undefined {
+        return InPlaceKind.OBJECT;
+    }
+
     protected async internalExecute(context: FunctionExecutionParameters): Promise<FunctionOutput> {
         let source = context.getArguments()?.get(SOURCE);
         let key = context.getArguments()?.get(KEY);
@@ -52,7 +59,10 @@ export class ObjectPutValue extends AbstractFunction {
         let deleteKeyOnNull = context.getArguments()?.get(DELETE_KEY_ON_NULL);
 
         const ove = new ObjectValueSetterExtractor(source, 'Data.');
-        ove.setValue(key, value, overwrite, deleteKeyOnNull);
+        const inPlaceTarget = context.getInPlaceTarget();
+        if (inPlaceTarget)
+            ove.setValueInPlace(key, value, overwrite, deleteKeyOnNull, inPlaceTarget.getOwnership());
+        else ove.setValue(key, value, overwrite, deleteKeyOnNull);
 
         return new FunctionOutput([EventResult.outputOf(new Map([[VALUE, ove.getStore()]]))]);
     }

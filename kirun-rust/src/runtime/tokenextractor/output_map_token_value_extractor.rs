@@ -3,21 +3,57 @@
 use crate::runtime::expression::tokenextractor::token_value_extractor::{
     plain_path_segments, retrieve_element_from, split_path_ref, value_at_mut, TokenValueExtractor, ValuesMap,
 };
+use crate::runtime::tokenextractor::context_token_value_extractor::ContextTokenValueExtractor;
 use crate::{Result, Value};
 #[allow(unused_imports)]
 use crate::{Map, Shared};
 #[allow(unused_imports)]
-use crate::runtime::function_execution_parameters::{ContextMap, StepsMap};
+use crate::runtime::function_execution_parameters::{ContextMap, StepAlias, StepAliases, StepsMap};
 
 pub struct OutputMapTokenValueExtractor {
     store: Shared<StepsMap>,
+    /// Results that read a context value a step changed in place (`inPlace = true`).
+    aliases: Option<Shared<StepAliases>>,
 }
 
 impl OutputMapTokenValueExtractor {
     pub const PREFIX: &'static str = "Steps.";
 
     pub fn new(store: Shared<StepsMap>) -> Self {
-        Self { store }
+        Self { store, aliases: None }
+    }
+
+    pub fn with_aliases(store: Shared<StepsMap>, aliases: Shared<StepAliases>) -> Self {
+        Self { store, aliases: Some(aliases) }
+    }
+
+    /// The alias for `step`'s `event`, if that step changed a value in place.
+    fn alias(&self, step: &str, event: &str) -> Option<StepAlias> {
+        let aliases = self.aliases.as_ref()?.read_recursive();
+        if aliases.is_empty() {
+            return None;
+        }
+        aliases.get(step).filter(|a| a.event == event).cloned()
+    }
+
+    /// The value `path` + `tail` names in the alias's context (`tail` is what followed the
+    /// parameter name in the Steps token: `""`, `.a`, `[2].b`, ...).
+    fn read_alias(alias: &StepAlias, tail: &str, values_map: Option<&ValuesMap>) -> Result<Value> {
+        let token = format!("{}{}", alias.path, tail);
+        ContextTokenValueExtractor::new(alias.context.clone()).get_value_with(&token, values_map)
+    }
+
+    /// `results` with an aliased parameter replaced by the value it reads.
+    fn event_value(results: &Map<Value>, alias: Option<&StepAlias>) -> Value {
+        Value::Object(
+            results
+                .iter()
+                .map(|(k, v)| match alias {
+                    Some(a) if &a.param == k => (k.clone(), Self::read_alias(a, "", None).unwrap_or(Value::Null)),
+                    _ => (k.clone(), v.clone()),
+                })
+                .collect(),
+        )
     }
 }
 
@@ -35,7 +71,8 @@ impl TokenValueExtractor for OutputMapTokenValueExtractor {
                     let ev: serde_json::Map<String, Value> = events
                         .iter()
                         .map(|(event, results)| {
-                            (event.clone(), Value::Object(results.iter().map(|(k, v)| (k.clone(), v.clone())).collect()))
+                            let alias = self.alias(step, event);
+                            (event.clone(), Self::event_value(results, alias.as_ref()))
                         })
                         .collect();
                     (step.clone(), Value::Object(ev))
@@ -56,12 +93,22 @@ impl TokenValueExtractor for OutputMapTokenValueExtractor {
         }
 
         let Some(each_event) = events.get(parts[ind]) else { return Ok(Value::Null) };
+        let alias = self.alias(parts[1], parts[ind]);
         ind += 1;
         if ind == parts.len() {
-            return Ok(Value::Object(each_event.iter().map(|(k, v)| (k.clone(), v.clone())).collect()));
+            return Ok(Self::event_value(each_event, alias.as_ref()));
         }
 
         let part = parts[ind];
+        let name = part.find('[').map_or(part, |bracket| &part[..bracket]);
+        if let Some(alias) = alias.filter(|a| a.param == name) {
+            // `part` is a slice of `token`; everything after the parameter name is the tail.
+            let tail_start = part.as_ptr() as usize - token.as_ptr() as usize + name.len();
+            let tail = &token[tail_start..];
+            drop(steps);
+            return Self::read_alias(&alias, tail, values_map);
+        }
+
         match part.find('[') {
             None => {
                 let element = each_event.get(part).unwrap_or(&Value::Null);
@@ -82,6 +129,18 @@ impl TokenValueExtractor for OutputMapTokenValueExtractor {
         let parts = split_path_ref(token);
         let Some(segments) = parts.get(1..).and_then(plain_path_segments) else { return false };
         let [step, event, param, rest @ ..] = segments.as_slice() else { return false };
+        if let Some(alias) = self.alias(step, event).filter(|a| &a.param == param) {
+            let mut path = alias.path.clone();
+            for seg in rest {
+                if seg.chars().all(|c| c.is_ascii_digit()) {
+                    path.push_str(&format!("[{seg}]"));
+                } else {
+                    path.push('.');
+                    path.push_str(seg);
+                }
+            }
+            return ContextTokenValueExtractor::new(alias.context.clone()).write_back(&path, value);
+        }
         let mut steps = self.store.write();
         let Some(root) = steps.get_mut(step).and_then(|e| e.get_mut(event)).and_then(|p| p.get_mut(param)) else {
             return false;

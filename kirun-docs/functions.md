@@ -376,6 +376,38 @@ Compare regions of two strings.
 
 ## Array Functions (`System.Array`)
 
+### `inPlace`: change the source where it lives
+
+AddFirst, InsertLast, Insert, Delete, DeleteFirst, DeleteLast, DeleteFrom, Concatenate, Sort, Reverse,
+Fill, Rotate, Shuffle, RemoveDuplicates, and `System.Object` ObjectPutValue and ObjectDeleteKey, take
+`inPlace` (Boolean, default `false`; kirun-rust 2.3.0, kirun-js 3.18.0).
+
+By default each of these copies `source` and returns a changed copy, so a loop that appends to a list
+and writes it back with `Context.Set` copies the whole list on every pass (quadratic time).
+With `inPlace = true`:
+
+- If `source` is one expression naming a plain `Context.` path (names and literal indexes only: no
+  `??`, no computed index) and the value there has the right type, the step changes that value where
+  it lives: no copy, and `source` is not validated element by element. Concatenate appends
+  `secondSource` onto `source`.
+- The result (`Steps.<step>.output.result`, or `.value` for the object functions) is that same live
+  value, not a snapshot. Do not write it back with `Context.Set`: the value is already changed.
+- A step that fails leaves the value as it was.
+- In any other case (another source, a missing path, a value of another type) the flag is ignored and
+  the step runs exactly as before.
+- In kirun-js, a `Context` value that is also held elsewhere (it was set from an argument or the page
+  store) is copied once, the first time the run changes it. After that the run changes its own copy.
+  `Page.` and `Store.` paths are never changed in place.
+
+```
+add: System.Array.InsertLast(source = Context.list, element = Steps.loop.iteration.each, inPlace = true) AFTER Steps.loop.iteration
+```
+
+A definition that names `inPlace` fails on kirun-rust before 2.3.0 (an unknown parameter fails a run there);
+kirun-js before 3.18.0 ignores it.
+
+---
+
 ### AddFirst / InsertLast
 
 Add an element to the beginning or end of an array.

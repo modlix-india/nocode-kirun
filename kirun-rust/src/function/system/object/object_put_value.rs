@@ -2,7 +2,7 @@
 
 use async_trait::async_trait;
 
-use crate::function::AbstractFunction;
+use crate::function::{parameter_in_place, AbstractFunction, InPlaceKind, InPlaceSpec, IN_PLACE};
 use crate::json::schema::Schema;
 use crate::model::{Event, EventResult, FunctionOutput, FunctionSignature, Parameter};
 use crate::namespaces::Namespaces;
@@ -41,6 +41,7 @@ impl ObjectPutValue {
                         Schema::of_boolean(DELETE_KEY_ON_NULL).set_default_value(Value::Bool(false)),
                         false,
                     ),
+                    (IN_PLACE.to_string(), parameter_in_place()),
                 ]))
                 .set_events(Map::from([Event::output_event_map_entry(Map::from([(
                     VALUE.to_string(),
@@ -65,18 +66,33 @@ impl AbstractFunction for ObjectPutValue {
     async fn internal_execute(&self, context: &mut FunctionExecutionParameters) -> Result<FunctionOutput> {
         let args = context.get_arguments().cloned().unwrap_or_default();
         let source = args.get(SOURCE).cloned().unwrap_or(Value::Null);
-        let key = match args.get(KEY) {
-            Some(Value::String(s)) => s.clone(),
-            Some(v) => js_to_string(v),
-            None => "undefined".to_string(),
-        };
-        let value = args.get(VALUE).cloned().unwrap_or(Value::Null);
-        let overwrite = args.get(OVERWRITE).map_or(true, js_truthy);
-        let delete_key_on_null = args.get(DELETE_KEY_ON_NULL).is_some_and(js_truthy);
+        let (key, value, overwrite, delete_key_on_null) = put_arguments(&args);
 
         let mut ove = ObjectValueSetterExtractor::new(source, "Data.");
         ove.set_value(&key, value, overwrite, delete_key_on_null)?;
 
         Ok(FunctionOutput::new(vec![EventResult::output_of(Map::from([(VALUE.to_string(), ove.get_store())]))]))
     }
+
+    fn in_place(&self) -> Option<InPlaceSpec> {
+        Some(InPlaceSpec { kind: InPlaceKind::Object, result_name: VALUE })
+    }
+
+    fn execute_in_place(&self, target: &mut Value, args: &Map<Value>) -> Result<()> {
+        let (key, value, overwrite, delete_key_on_null) = put_arguments(args);
+        ObjectValueSetterExtractor::set_value_in_place(target, &key, value, overwrite, delete_key_on_null)
+    }
+}
+
+/// `key`, `value`, `overwrite` and `deleteKeyOnNull` as the function reads them.
+fn put_arguments(args: &Map<Value>) -> (String, Value, bool, bool) {
+    let key = match args.get(KEY) {
+        Some(Value::String(s)) => s.clone(),
+        Some(v) => js_to_string(v),
+        None => "undefined".to_string(),
+    };
+    let value = args.get(VALUE).cloned().unwrap_or(Value::Null);
+    let overwrite = args.get(OVERWRITE).is_none_or(js_truthy);
+    let delete_key_on_null = args.get(DELETE_KEY_ON_NULL).is_some_and(js_truthy);
+    (key, value, overwrite, delete_key_on_null)
 }
