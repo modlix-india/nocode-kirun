@@ -1,4 +1,4 @@
-import { DurationLikeObject } from 'luxon';
+import type { DurationLikeObject } from 'luxon';
 import { Schema } from '../../../json/schema/Schema';
 import { EventResult } from '../../../model/EventResult';
 import { FunctionOutput } from '../../../model/FunctionOutput';

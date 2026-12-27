@@ -1,4 +1,4 @@
-import { DateTime } from 'luxon';
+import { loadDateLibrary, luxon } from './luxon';
 import { EventResult } from '../../../model/EventResult';
 import { FunctionOutput } from '../../../model/FunctionOutput';
 import { FunctionSignature } from '../../../model/FunctionSignature';
@@ -40,13 +40,19 @@ export class TimestampToEpoch extends AbstractFunction {
         return this.signature;
     }
 
+    // luxon loads when a date function first runs, not when it is found.
+    public async execute(context: FunctionExecutionParameters): Promise<FunctionOutput> {
+        await loadDateLibrary();
+        return super.execute(context);
+    }
+
     protected internalExecute(context: FunctionExecutionParameters): Promise<FunctionOutput> {
         const timestamp = context
             .getArguments()
             ?.get(AbstractDateFunction.PARAMETER_TIMESTAMP_NAME);
         const epoch = this.isSeconds
-            ? DateTime.fromISO(timestamp).toSeconds()
-            : DateTime.fromISO(timestamp).toMillis();
+            ? luxon().DateTime.fromISO(timestamp).toSeconds()
+            : luxon().DateTime.fromISO(timestamp).toMillis();
 
         return Promise.resolve(
             new FunctionOutput([

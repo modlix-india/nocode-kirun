@@ -5,7 +5,7 @@ import { Schema } from '../../../json/schema/Schema';
 import { MapUtil } from '../../../util/MapUtil';
 import { FunctionOutput } from '../../../model/FunctionOutput';
 import { FunctionExecutionParameters } from '../../../runtime/FunctionExecutionParameters';
-import { DateTime } from 'luxon';
+import { luxon } from './luxon';
 import { EventResult } from '../../../model/EventResult';
 
 export class GetNames extends AbstractDateFunction {
@@ -59,13 +59,17 @@ export class GetNames extends AbstractDateFunction {
 
         if (unit === 'MONTHS') {
             return [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((month) =>
-                DateTime.now().setLocale(locale).set({ month }).toFormat('MMMM'),
+                luxon().DateTime.now().setLocale(locale).set({ month }).toFormat('MMMM'),
             );
         }
 
         if (unit === 'WEEKDAYS') {
             return [1, 2, 3, 4, 5, 6, 7].map((day) =>
-                DateTime.now().setLocale(locale).set({ month: 7, year: 2024, day }).toFormat('EEEE'),
+                luxon()
+                    .DateTime.now()
+                    .setLocale(locale)
+                    .set({ month: 7, year: 2024, day })
+                    .toFormat('EEEE'),
             );
         }
 

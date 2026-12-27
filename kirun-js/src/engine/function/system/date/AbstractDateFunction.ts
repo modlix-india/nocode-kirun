@@ -9,6 +9,7 @@ import { FunctionExecutionParameters } from '../../../runtime/FunctionExecutionP
 import { MapUtil } from '../../../util/MapUtil';
 import { AbstractFunction } from '../../AbstractFunction';
 import { Function } from '../../Function';
+import { loadDateLibrary } from './luxon';
 
 export abstract class AbstractDateFunction extends AbstractFunction {
     private readonly signature: FunctionSignature;
@@ -94,6 +95,12 @@ export abstract class AbstractDateFunction extends AbstractFunction {
             Schema.ofRef(Namespaces.DATE + '.Timestamp'),
         ),
     );
+
+    // luxon loads when a date function first runs, not when it is found.
+    public async execute(context: FunctionExecutionParameters): Promise<FunctionOutput> {
+        await loadDateLibrary();
+        return super.execute(context);
+    }
 
     public getSignature(): FunctionSignature {
         return this.signature;

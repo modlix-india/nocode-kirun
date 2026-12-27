@@ -1,0 +1,12 @@
+{
+    "extends": "./tsconfig.json",
+    "compilerOptions": {
+        "rootDir": "src",
+        "outDir": "dist/esm",
+        "target": "ES2022",
+        "sourceMap": true,
+        "declaration": false,
+        "types": ["node"]
+    },
+    "include": ["src"]
+}

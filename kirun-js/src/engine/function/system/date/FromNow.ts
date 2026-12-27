@@ -1,4 +1,4 @@
-import { DateTime } from 'luxon';
+import { luxon } from './luxon';
 import { Schema } from '../../../json/schema/Schema';
 import { EventResult } from '../../../model/EventResult';
 import { FunctionOutput } from '../../../model/FunctionOutput';
@@ -49,9 +49,9 @@ export class FromNow extends AbstractDateFunction {
 
     public internalExecute(context: FunctionExecutionParameters): Promise<FunctionOutput> {
         const base = context.getArguments()?.get(FromNow.PARAMETER_BASE_NAME);
-        const baseDate = base === '' ? DateTime.now() : DateTime.fromISO(base);
+        const baseDate = base === '' ? luxon().DateTime.now() : luxon().DateTime.fromISO(base);
         const given = context.getArguments()?.get(AbstractDateFunction.PARAMETER_TIMESTAMP_NAME);
-        const givenDate = DateTime.fromISO(given);
+        const givenDate = luxon().DateTime.fromISO(given);
 
         const units = context.getArguments()?.get(FromNow.PARAMETER_UNIT_NAME);
         const format = context.getArguments()?.get(FromNow.PARAMETER_FORMAT_NAME);

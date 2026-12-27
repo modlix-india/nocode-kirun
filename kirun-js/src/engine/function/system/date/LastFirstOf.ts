@@ -1,4 +1,4 @@
-import { DateTime } from 'luxon';
+import type { DateTime } from 'luxon';
 import { EventResult } from '../../../model/EventResult';
 import { FunctionOutput } from '../../../model/FunctionOutput';
 import { FunctionSignature } from '../../../model/FunctionSignature';
@@ -10,6 +10,7 @@ import { AbstractDateFunction } from './AbstractDateFunction';
 import { Parameter } from '../../../model/Parameter';
 import { Schema } from '../../../json/schema/Schema';
 import { getDateTime } from './common';
+import { loadDateLibrary } from './luxon';
 
 export class LastFirstOf extends AbstractFunction {
     private readonly signature: FunctionSignature;
@@ -44,6 +45,12 @@ export class LastFirstOf extends AbstractFunction {
 
     public getSignature(): FunctionSignature {
         return this.signature;
+    }
+
+    // luxon loads when a date function first runs, not when it is found.
+    public async execute(context: FunctionExecutionParameters): Promise<FunctionOutput> {
+        await loadDateLibrary();
+        return super.execute(context);
     }
 
     protected internalExecute(context: FunctionExecutionParameters): Promise<FunctionOutput> {

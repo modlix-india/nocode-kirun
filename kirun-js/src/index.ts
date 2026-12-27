@@ -1,5 +1,6 @@
 export * from './engine/repository/KIRunSchemaRepository';
 export * from './engine/repository/KIRunFunctionRepository';
+export { loadDateLibrary } from './engine/function/system/date/luxon';
 export * from './engine/Repository';
 export * from './engine/util/primitive/PrimitiveUtil';
 export * from './engine/util/MapUtil';
