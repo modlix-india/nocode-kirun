@@ -1,6 +1,6 @@
 {
     "name": "@fincity/kirun-js",
-    "version": "3.18.0",
+    "version": "3.19.0",
     "description": "Javascript Runtime for Kinetic Instructions",
     "homepage": "https://kirun.modlix.com",
     "repository": {
@@ -13,21 +13,26 @@
     },
     "source": "src/index.ts",
     "main": "dist/index.js",
-    "module": "dist/module.js",
+    "module": "dist/esm/index.js",
+    "esmBundle": "dist/module.js",
     "types": "dist/types.d.ts",
+    "sideEffects": false,
     "targets": {
         "main": {
             "optimize": true,
             "isLibrary": true
         },
-        "module": {
+        "module": false,
+        "esmBundle": {
+            "outputFormat": "esmodule",
             "optimize": true,
-            "isLibrary": true
+            "isLibrary": true,
+            "includeNodeModules": false
         }
     },
     "scripts": {
         "watch": "parcel watch",
-        "build": "parcel build",
+        "build": "parcel build --no-cache && tsc -p tsconfig.esm.json && node scripts/fix-esm-extensions.js dist/esm",
         "test": "jest",
         "coverage": "jest --coverage",
         "tsc": "tsc",

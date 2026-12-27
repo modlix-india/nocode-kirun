@@ -1,4 +1,4 @@
-import { DateTime } from 'luxon';
+import { luxon } from './luxon';
 import { Schema } from '../../../json/schema/Schema';
 import { EventResult } from '../../../model/EventResult';
 import { FunctionOutput } from '../../../model/FunctionOutput';
@@ -33,7 +33,7 @@ export class FromDateString extends AbstractDateFunction {
 
         const format = context.getArguments()?.get(FromDateString.PARAMETER_FORMAT_NAME);
 
-        const dateTime = DateTime.fromFormat(timestampString, format);
+        const dateTime = luxon().DateTime.fromFormat(timestampString, format);
 
         return new FunctionOutput([
             EventResult.outputOf(

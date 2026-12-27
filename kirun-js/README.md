@@ -86,6 +86,42 @@ A stored definition loads with `FunctionDefinition.from(json)`. The JSON format 
 | `DebugCollector` | The per-step log of arguments, results, events and timings. |
 | `Schema` | Schemas and validation. |
 
+## What loads when
+
+A page pays only for what it runs:
+
+- **`luxon`** loads when a date function first runs, in `execute()`. Finding a date function,
+  reading its signature or building a plan that mentions one does not load it. The runtime calls
+  `find()` for every step of a definition, run or not, so a date step in a branch that is never
+  taken costs no `luxon`.
+- **The date functions' own code** and **the functions that apps barely call** are small, and load
+  on the first `find()` of one of them, because `find()` has to return the signature.
+
+Nothing changes in how you call the package: `find()` and `execute()` already return promises, and
+`filter()` lists every function without loading anything. To have things ready early, call `find()`
+for the functions a definition uses, and `loadDateLibrary()` if one of them is a date function.
+
+The package ships in three forms:
+
+| Form | For | What you get |
+| --- | --- | --- |
+| `dist/esm/` (the `module` field) | Bundlers: webpack, Vite, Rollup, Parcel | One file per module, so your bundler keeps only what you import and makes the lazy parts chunks of their own |
+| `dist/module.js` | A browser or tool that loads ES modules without a bundler | One file, plus `DateFunctions.*.js`, `RarelyUsedFunctions.*.js` and `luxonLibrary.*.js` beside it, loaded on first use |
+| `dist/index.js` (the `main` field) | Node and Jest, CommonJS | The same split as `dist/module.js` |
+
+Measured with webpack, minified and gzipped:
+
+| You import | First load |
+| --- | --- |
+| Everything | 61 KB (89 KB before the split, with `luxon`) |
+| The runtime and the function repository, no DSL | 48 KB |
+| `ExpressionEvaluator` only | 15 KB |
+
+On demand: `luxon` 22 KB, the date functions 4 KB, the rarely used functions 5 KB, the DSL 10 KB.
+
+The split follows what the Modlix apps call. `scripts/function-usage.py` counts the calls, and the
+list of rarely used functions is in `src/engine/function/system/rare/RarelyUsedFunctions.ts`.
+
 ## Documentation
 
 - [Architecture](https://kirun.modlix.com/docs/architecture): definitions, steps, the execution plan
@@ -101,6 +137,8 @@ npm install
 npm run build
 npm test
 ```
+
+`npm run build` runs Parcel for the two bundles and the types, then TypeScript for `dist/esm/`.
 
 ## License
 

@@ -1,41 +1,30 @@
 import { Namespaces } from '../../../namespaces/Namespaces';
-import { Repository } from '../../../Repository';
-import { AbstractFunction } from '../../AbstractFunction';
-import { Function } from '../../Function';
-import { ObjectConvert } from './ObjectConvert';
+import { NamespaceFunctionRepository } from '../NamespaceFunctionRepository';
+import { loadRarelyUsedFunctions } from '../rare/RarelyUsed';
 import { ObjectDeleteKey } from './ObjectDeleteKey';
 import { ObjectEntries } from './ObjectEntries';
 import { ObjectKeys } from './ObjectKeys';
 import { ObjectPutValue } from './ObjectPutValue';
 import { ObjectValues } from './ObjectValues';
 
-export class ObjectFunctionRepository implements Repository<Function> {
-    private readonly functionObjectsIndex: { [key: string]: AbstractFunction };
-    private readonly filterableNames: string[];
-
+/**
+ * The System.Object functions. A name in place of a function marks one that the
+ * apps barely call: its code is in rare/RarelyUsedFunctions.ts and loads on the
+ * first find() of it.
+ */
+export class ObjectFunctionRepository extends NamespaceFunctionRepository {
     public constructor() {
-        this.functionObjectsIndex = {
-            ObjectValues: new ObjectValues(),
-            ObjectKeys: new ObjectKeys(),
-            ObjectEntries: new ObjectEntries(),
-            ObjectDeleteKey: new ObjectDeleteKey(),
-            ObjectPutValue: new ObjectPutValue(),
-            ObjectConvert: new ObjectConvert(),
-        };
-        this.filterableNames = Object.values(this.functionObjectsIndex).map((e) =>
-            e.getSignature().getFullName(),
-        );
-    }
-
-    public async find(namespace: string, name: string): Promise<Function | undefined> {
-        if (namespace != Namespaces.SYSTEM_OBJECT) return Promise.resolve(undefined);
-
-        return Promise.resolve(this.functionObjectsIndex[name]);
-    }
-
-    public async filter(name: string): Promise<string[]> {
-        return Promise.resolve(
-            this.filterableNames.filter((e) => e.toLowerCase().indexOf(name.toLowerCase()) !== -1),
+        super(
+            Namespaces.SYSTEM_OBJECT,
+            [
+                new ObjectValues(),
+                new ObjectKeys(),
+                new ObjectEntries(),
+                new ObjectDeleteKey(),
+                new ObjectPutValue(),
+                'ObjectConvert',
+            ],
+            () => loadRarelyUsedFunctions(Namespaces.SYSTEM_OBJECT),
         );
     }
 }

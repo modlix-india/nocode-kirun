@@ -9,7 +9,7 @@ import { FunctionExecutionParameters } from '../../../runtime/FunctionExecutionP
 import { MapUtil } from '../../../util/MapUtil';
 import { AbstractFunction } from '../../AbstractFunction';
 import { AbstractDateFunction } from './AbstractDateFunction';
-import { DateTime } from 'luxon';
+import { loadDateLibrary, luxon } from './luxon';
 
 export class IsValidISODate extends AbstractFunction {
     private readonly signature = new FunctionSignature('IsValidISODate')
@@ -33,12 +33,18 @@ export class IsValidISODate extends AbstractFunction {
             ]),
         );
 
+    // luxon loads when a date function first runs, not when it is found.
+    public async execute(context: FunctionExecutionParameters): Promise<FunctionOutput> {
+        await loadDateLibrary();
+        return super.execute(context);
+    }
+
     protected internalExecute(context: FunctionExecutionParameters): Promise<FunctionOutput> {
         const timestamp = context
             .getArguments()
             ?.get(AbstractDateFunction.PARAMETER_TIMESTAMP_NAME);
 
-        const dt = DateTime.fromISO(timestamp);
+        const dt = luxon().DateTime.fromISO(timestamp);
 
         return Promise.resolve(
             new FunctionOutput([
