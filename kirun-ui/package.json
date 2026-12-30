@@ -46,13 +46,13 @@
     "author": "Kiran Kumar Grandhi",
     "license": "MIT",
     "peerDependencies": {
-        "@fincity/kirun-js": ">=3.17.4",
+        "@fincity/kirun-js": ">=3.19.0",
         "monaco-editor": ">=0.40.0",
         "react": ">=17.0.0",
         "react-dom": ">=17.0.0"
     },
     "devDependencies": {
-        "@fincity/kirun-js": "^3.17.4",
+        "@fincity/kirun-js": "^3.19.0",
         "@parcel/packager-ts": "^2.16.3",
         "@parcel/transformer-typescript-types": "^2.16.3",
         "@tsconfig/recommended": "^1.0.13",
