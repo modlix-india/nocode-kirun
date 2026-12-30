@@ -49,9 +49,6 @@ jobs:
       - name: Install Dependencies
         working-directory: ./kirun-js
         run: npm ci
-      - name: Update
-        working-directory: ./kirun-js
-        run: curl -sSL --no-progress-meter https://cdn.modlix.com/js/updates.sh | bash
       - name: Build JS
         working-directory: ./kirun-js
         run: npm run build
